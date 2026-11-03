@@ -33,7 +33,7 @@ Parsed resume versions, owned by one profile. A profile can have several uploads
 | created_at | Row creation timestamp |
 | profile_id | Owning profile (FK → profiles, CASCADE) |
 | filename | Original uploaded filename |
-| file_type | `pdf` or `docx` (CHECK) |
+| file_type | `pdf` or `docx` (CHECK / NOT NULL) |
 | raw_text | Extracted text (dots.mocr or PyMuPDF/python-docx fallback) |
 | parsed_json | Structured extraction (skills, education, experience) |
 | parser | Parser used (e.g. `dots.mocr`, `pymupdf`, `python-docx`) |
@@ -46,8 +46,8 @@ Job postings from Adzuna or the curated sample dataset.
 | --- | --- |
 | id | Primary key |
 | created_at | Row creation timestamp |
-| source | `adzuna` or `sample` (CHECK) |
-| external_id | Id from the source system |
+| source | `adzuna` or `sample` (CHECK / NOT NULL) |
+| external_id | Id from the source system (NOT NULL) |
 | title | Job title (NOT NULL) |
 | company | Employer name |
 | location | Job location |
@@ -58,7 +58,10 @@ Job postings from Adzuna or the curated sample dataset.
 | posted_at | When the listing was posted (source value) |
 | fetched_at | When CareerPilot fetched the listing |
 
-Unique per `(source, external_id)` — refetching a listing never duplicates it.
+Unique per `(source, external_id)` — refetching a listing never duplicates it. Both
+columns are NOT NULL: SQLite treats NULLs as distinct in UNIQUE indexes, so NULL would
+silently defeat deduplication. The curated sample jobs must carry a stable
+`external_id` (e.g. the sample file's id).
 
 ### matches
 
@@ -88,7 +91,7 @@ Job-application tracking per profile.
 | created_at | Row creation timestamp |
 | profile_id | Applicant (FK → profiles, CASCADE) |
 | job_id | Job (FK → jobs, CASCADE) |
-| status | `saved`, `applied`, `interviewing`, `offer`, `rejected`, `withdrawn` (CHECK, default `saved`) |
+| status | `saved`, `applied`, `interviewing`, `offer`, `rejected`, `withdrawn` (CHECK / NOT NULL, default `saved`) |
 | notes | User notes on the application |
 | applied_at | When the user applied |
 | updated_at | Last status-change timestamp |
@@ -105,7 +108,7 @@ AI-drafted materials, kept so users can review and reuse them.
 | created_at | Row creation timestamp |
 | profile_id | Owner (FK → profiles, CASCADE) |
 | job_id | Target job (FK → jobs, SET NULL; kept when the job is deleted) |
-| kind | `cover_letter` or `resume_suggestions` (CHECK) |
+| kind | `cover_letter` or `resume_suggestions` (CHECK / NOT NULL) |
 | content | Drafted text (NOT NULL) |
 | model | LLM that generated the content |
 

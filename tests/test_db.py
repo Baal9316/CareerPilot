@@ -144,6 +144,22 @@ def test_applications_unique_per_profile_job_pair(connection):
         )
 
 
+def test_jobs_null_external_id_rejected(connection):
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "INSERT INTO jobs (source, external_id, title) VALUES ('sample', NULL, 'Job X')"
+        )
+
+
+def test_applications_null_status_rejected(connection):
+    profile_id, job_id = _seed(connection)
+    with pytest.raises(sqlite3.IntegrityError):
+        connection.execute(
+            "INSERT INTO applications (profile_id, job_id, status) VALUES (?, ?, NULL)",
+            (profile_id, job_id),
+        )
+
+
 def test_deleting_profile_cascades_to_resumes_and_applications(connection):
     profile_id, job_id = _seed(connection)
     _seed_resume(connection, profile_id)

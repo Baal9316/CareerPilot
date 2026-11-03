@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS resumes (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     filename TEXT,
-    file_type TEXT CHECK (file_type IN ('pdf', 'docx')),
+    file_type TEXT NOT NULL CHECK (file_type IN ('pdf', 'docx')),
     raw_text TEXT,
     parsed_json TEXT,
     parser TEXT
@@ -34,8 +34,8 @@ CREATE TABLE IF NOT EXISTS resumes (
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-    source TEXT CHECK (source IN ('adzuna', 'sample')),
-    external_id TEXT,
+    source TEXT NOT NULL CHECK (source IN ('adzuna', 'sample')),
+    external_id TEXT NOT NULL,
     title TEXT NOT NULL,
     company TEXT,
     location TEXT,
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS applications (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-    status TEXT
+    status TEXT NOT NULL
         CHECK (status IN ('saved', 'applied', 'interviewing', 'offer', 'rejected', 'withdrawn'))
         DEFAULT 'saved',
     notes TEXT,
@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS generated_documents (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     profile_id INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     job_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
-    kind TEXT CHECK (kind IN ('cover_letter', 'resume_suggestions')),
+    kind TEXT NOT NULL CHECK (kind IN ('cover_letter', 'resume_suggestions')),
     content TEXT NOT NULL,
     model TEXT
 );
