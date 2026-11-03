@@ -37,6 +37,7 @@ CareerPilot uses LLM-based text analysis and generation for resume parsing and s
 | Grounding / RAG (optional) | Nemotron embeddings @9002 + Qwen3-VL reranker @9004 |
 | Job listings | Adzuna API, with a curated sample-jobs dataset fallback |
 | Development & version control | Git and GitHub |
+| AI coding agent | Hermes Agent (Nous Research) with DeepSeek-V4-Flash-0731 on class endpoint 9000 — used only for development, never called by the app |
 
 ## Planned repository layout
 
@@ -70,26 +71,26 @@ All 20 tasks from the project tracker (`CareerPilot_Equal_Team_Task_Tracker.xlsx
 
 | # | Task | Owner | Status |
 | --- | --- | --- | --- |
-| 01 | 01 · Setup — Review proposal feedback and confirm MVP scope | Member 1 | Not started |
-| 02 | 02 · Setup — Create GitHub repo, branches, README and issue board | Member 2 | Not started |
-| 03 | 03 · Setup — Configure Python environment, dependencies and secrets example | Member 3 | Not started |
-| 04 | 04 · Setup — Design Streamlit pages and user navigation | Member 4 | Not started |
-| 05 | 05 · Setup — Design SQLite schema for profiles, jobs and applications | Member 5 | Not started |
-| 06 | 06 · Build — Implement PDF and DOCX resume upload and text extraction | Member 1 | Not started |
-| 07 | 07 · Build — Integrate job API or curated sample job descriptions | Member 2 | Not started |
-| 08 | 08 · Build — Extract structured skills, education and experience with LLM | Member 3 | Not started |
-| 09 | 09 · Build — Implement job search filters and results interface | Member 4 | Not started |
-| 10 | 10 · Build — Create save-job and application-status tracker | Member 5 | Not started |
-| 11 | 11 · GenAI — Implement resume-to-job matching and explanations | Member 1 | Not started |
-| 12 | 12 · GenAI — Generate tailored cover letter drafts grounded in resume | Member 2 | Not started |
-| 13 | 13 · GenAI — Generate truthful tailored resume improvement suggestions | Member 3 | Not started |
-| 14 | 14 · GenAI — Build contextual career Q&A chat interface | Member 4 | Not started |
-| 15 | 15 · GenAI — Create evaluation cases for match quality and AI factuality | Member 5 | Not started |
-| 16 | 16 · Delivery — Test upload, matching and error handling; fix issues | Member 1 | Not started |
-| 17 | 17 · Delivery — Test job data, drafting and safety checks; fix issues | Member 2 | Not started |
-| 18 | 18 · Delivery — Document models, APIs, setup and reproducible run instructions | Member 3 | Not started |
-| 19 | 19 · Delivery — Prepare slide deck, architecture and app demo walkthrough | Member 4 | Not started |
-| 20 | 20 · Delivery — Coordinate presentation, contribution notes and final submission checks | Member 5 | Not started |
+| 01 | Setup — Review proposal feedback and confirm MVP scope | Member 1 | Not started |
+| 02 | Setup — Create GitHub repo, branches, README and issue board | Member 2 | In review (PR #1) |
+| 03 | Setup — Configure Python environment, dependencies and secrets example | Member 3 | Not started |
+| 04 | Setup — Design Streamlit pages and user navigation | Member 4 | Not started |
+| 05 | Setup — Design SQLite schema for profiles, jobs and applications | Member 5 | Not started |
+| 06 | Build — Implement PDF and DOCX resume upload and text extraction | Member 1 | Not started |
+| 07 | Build — Integrate job API or curated sample job descriptions | Member 2 | Not started |
+| 08 | Build — Extract structured skills, education and experience with LLM | Member 3 | Not started |
+| 09 | Build — Implement job search filters and results interface | Member 4 | Not started |
+| 10 | Build — Create save-job and application-status tracker | Member 5 | Not started |
+| 11 | GenAI — Implement resume-to-job matching and explanations | Member 1 | Not started |
+| 12 | GenAI — Generate tailored cover letter drafts grounded in resume | Member 2 | Not started |
+| 13 | GenAI — Generate truthful tailored resume improvement suggestions | Member 3 | Not started |
+| 14 | GenAI — Build contextual career Q&A chat interface | Member 4 | Not started |
+| 15 | GenAI — Create evaluation cases for match quality and AI factuality | Member 5 | Not started |
+| 16 | Delivery — Test upload, matching and error handling; fix issues | Member 1 | Not started |
+| 17 | Delivery — Test job data, drafting and safety checks; fix issues | Member 2 | Not started |
+| 18 | Delivery — Document models, APIs, setup and reproducible run instructions | Member 3 | Not started |
+| 19 | Delivery — Prepare slide deck, architecture and app demo walkthrough | Member 4 | Not started |
+| 20 | Delivery — Coordinate presentation, contribution notes and final submission checks | Member 5 | Not started |
 
 ## Getting started
 
