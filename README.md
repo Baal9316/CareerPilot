@@ -8,4 +8,4 @@ Status: project setup in progress.
 - App: `.venv/bin/streamlit run app.py`
 
 ## Pages
-Profile (resume upload + extracted profile) · Jobs (search & filters) · Matches · Drafts (cover letters & resume suggestions) · Tracker (applications) · Networking (contacts, meetings, follow-ups) · Chat (career Q&A)
+Home (resume/LinkedIn upload + job search) · Resume Improvement · Cover Letters · Matched Jobs · Application Tracker · Career Chat (Q&A coach) · Networking (contacts, meetings, follow-ups)

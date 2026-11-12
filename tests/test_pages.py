@@ -4,7 +4,15 @@ import importlib
 
 import pytest
 
-PAGE_NAMES = ("profile", "jobs", "matches", "drafts", "tracker", "networking", "chat")
+PAGE_NAMES = (
+    "home",
+    "resume_improvement",
+    "cover_letters",
+    "matched_jobs",
+    "application_tracker",
+    "career_chat",
+    "networking",
+)
 
 
 @pytest.mark.parametrize("page_name", PAGE_NAMES)

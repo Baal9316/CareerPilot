@@ -31,7 +31,7 @@ def _sidebar_text(at):
 def test_app_boots_to_default_page_without_profile():
     at = _run_app()
     titles = [element.value for element in at.title]
-    assert "Profile" in titles  # the default page
+    assert "Home" in titles  # the default page
     assert "No profile loaded" in _sidebar_text(at)
 
 

@@ -5,7 +5,15 @@ from __future__ import annotations
 import streamlit as st
 
 from careerpilot import state
-from careerpilot.pages import chat, drafts, jobs, matches, networking, profile, tracker
+from careerpilot.pages import (
+    application_tracker,
+    career_chat,
+    cover_letters,
+    home,
+    matched_jobs,
+    networking,
+    resume_improvement,
+)
 
 st.set_page_config(page_title="CareerPilot", page_icon="🧭", layout="wide")
 
@@ -20,19 +28,19 @@ def _render_sidebar_status() -> None:
         st.sidebar.success(f"Profile loaded (id {state.get_current_profile_id()})")
     else:
         st.sidebar.warning("No profile loaded")
-        st.sidebar.caption("Upload your resume on the Profile page to get started.")
+        st.sidebar.caption("Upload your resume on Home to get started.")
 
 
 def main() -> None:
     """Build the multipage app and run the selected page."""
     pages = [
-        st.Page(profile.render, title="Profile", url_path="profile", icon=":material/person:", default=True),
-        st.Page(jobs.render, title="Jobs", url_path="jobs", icon=":material/search:"),
-        st.Page(matches.render, title="Matches", url_path="matches", icon=":material/bolt:"),
-        st.Page(drafts.render, title="Drafts", url_path="drafts", icon=":material/edit_document:"),
-        st.Page(tracker.render, title="Tracker", url_path="tracker", icon=":material/checklist:"),
+        st.Page(home.render, title="Home", url_path="home", icon=":material/home:", default=True),
+        st.Page(resume_improvement.render, title="Resume Improvement", url_path="resume-improvement", icon=":material/edit_note:"),
+        st.Page(cover_letters.render, title="Cover Letters", url_path="cover-letters", icon=":material/mail:"),
+        st.Page(matched_jobs.render, title="Matched Jobs", url_path="matched-jobs", icon=":material/bolt:"),
+        st.Page(application_tracker.render, title="Application Tracker", url_path="application-tracker", icon=":material/checklist:"),
+        st.Page(career_chat.render, title="Career Chat", url_path="career-chat", icon=":material/chat:"),
         st.Page(networking.render, title="Networking", url_path="networking", icon=":material/groups:"),
-        st.Page(chat.render, title="Chat", url_path="chat", icon=":material/chat:"),
     ]
     nav = st.navigation(pages)
     _render_sidebar_status()
