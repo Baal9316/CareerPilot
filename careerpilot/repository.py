@@ -1,0 +1,271 @@
+"""Data-access helpers for profiles, jobs and applications.
+
+Every function takes an open connection from :func:`careerpilot.db.get_connection`
+and returns plain ``dict`` rows (JSON columns already decoded), so pages never
+write SQL. All values are bound as query parameters, never formatted into SQL.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from typing import Any
+
+APPLICATION_STATUSES = ("saved", "applied", "interviewing", "offer", "rejected", "withdrawn")
+
+_PROFILE_JSON_FIELDS = {"extracted": "extracted_json", "target_roles": "target_roles_json"}
+_PROFILE_TEXT_FIELDS = (
+    "name",
+    "email",
+    "desired_title",
+    "location",
+    "experience_level",
+    "work_arrangement",
+    "raw_resume_text",
+    "raw_linkedin_text",
+)
+_JOB_FIELDS = (
+    "company",
+    "location",
+    "description",
+    "salary_min",
+    "salary_max",
+    "url",
+    "posted_at",
+    "fetched_at",
+)
+
+
+def _profile_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    """Turn a profiles row into a dict with ``extracted`` / ``target_roles`` decoded."""
+    if row is None:
+        return None
+    data = dict(row)
+    for key, column in _PROFILE_JSON_FIELDS.items():
+        raw = data.pop(column)
+        data[key] = json.loads(raw) if raw else None
+    return data
+
+
+def _job_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    """Turn a jobs row into a dict with ``remote`` as a bool."""
+    if row is None:
+        return None
+    data = dict(row)
+    data["remote"] = bool(data["remote"])
+    return data
+
+
+def _check_status(status: str) -> None:
+    if status not in APPLICATION_STATUSES:
+        raise ValueError(f"Unknown status {status!r}; expected one of {APPLICATION_STATUSES}")
+
+
+# --- profiles ---------------------------------------------------------------
+
+
+def create_profile(
+    conn: sqlite3.Connection,
+    *,
+    raw_resume_text: str | None = None,
+    raw_linkedin_text: str | None = None,
+    extracted: dict | None = None,
+    target_roles: list[str] | None = None,
+    **fields: Any,
+) -> int:
+    """Insert a profile and return its id.
+
+    ``extracted`` and ``target_roles`` are stored as JSON. Other keyword
+    arguments must be profile columns (``name``, ``email``, ...).
+    """
+    unknown = set(fields) - set(_PROFILE_TEXT_FIELDS)
+    if unknown:
+        raise ValueError(f"Unknown profile fields: {sorted(unknown)}")
+    values: dict[str, Any] = {
+        **fields,
+        "raw_resume_text": raw_resume_text,
+        "raw_linkedin_text": raw_linkedin_text,
+        "extracted_json": json.dumps(extracted) if extracted is not None else None,
+        "target_roles_json": json.dumps(target_roles) if target_roles is not None else None,
+    }
+    columns = ", ".join(values)
+    placeholders = ", ".join("?" for _ in values)
+    cursor = conn.execute(
+        f"INSERT INTO profiles ({columns}) VALUES ({placeholders})", tuple(values.values())
+    )
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def get_profile(conn: sqlite3.Connection, profile_id: int) -> dict[str, Any] | None:
+    """Return one profile, or None when it does not exist."""
+    row = conn.execute("SELECT * FROM profiles WHERE id = ?", (profile_id,)).fetchone()
+    return _profile_row(row)
+
+
+def get_latest_profile(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """Return the most recently created profile, or None."""
+    row = conn.execute("SELECT * FROM profiles ORDER BY id DESC LIMIT 1").fetchone()
+    return _profile_row(row)
+
+
+def update_profile(conn: sqlite3.Connection, profile_id: int, **changes: Any) -> bool:
+    """Update profile columns; ``extracted`` / ``target_roles`` are JSON-encoded.
+
+    Sets ``updated_at``. Returns True when a row was updated.
+    """
+    values: dict[str, Any] = {}
+    for key, value in changes.items():
+        if key in _PROFILE_JSON_FIELDS:
+            values[_PROFILE_JSON_FIELDS[key]] = json.dumps(value) if value is not None else None
+        elif key in _PROFILE_TEXT_FIELDS:
+            values[key] = value
+        else:
+            raise ValueError(f"Unknown profile field: {key!r}")
+    if not values:
+        return False
+    assignments = ", ".join(f"{column} = ?" for column in values)
+    cursor = conn.execute(
+        f"UPDATE profiles SET {assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        (*values.values(), profile_id),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+# --- jobs -------------------------------------------------------------------
+
+
+def upsert_job(
+    conn: sqlite3.Connection,
+    *,
+    source: str,
+    external_id: str,
+    title: str,
+    remote: bool = False,
+    **fields: Any,
+) -> int:
+    """Insert a job, or refresh it when ``(source, external_id)`` already exists.
+
+    Returns the job id, which stays stable across refreshes so applications
+    (and later networking records) keep pointing at the same row.
+    """
+    unknown = set(fields) - set(_JOB_FIELDS)
+    if unknown:
+        raise ValueError(f"Unknown job fields: {sorted(unknown)}")
+    values: dict[str, Any] = {
+        "source": source,
+        "external_id": external_id,
+        "title": title,
+        "remote": 1 if remote else 0,
+        **fields,
+    }
+    columns = ", ".join(values)
+    placeholders = ", ".join("?" for _ in values)
+    updates = ", ".join(
+        f"{column} = excluded.{column}" for column in values if column not in ("source", "external_id")
+    )
+    conn.execute(
+        f"INSERT INTO jobs ({columns}) VALUES ({placeholders}) "
+        f"ON CONFLICT (source, external_id) DO UPDATE SET {updates}",
+        tuple(values.values()),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT id FROM jobs WHERE source = ? AND external_id = ?", (source, external_id)
+    ).fetchone()
+    return int(row["id"])
+
+
+def get_job(conn: sqlite3.Connection, job_id: int) -> dict[str, Any] | None:
+    """Return one job, or None when it does not exist."""
+    row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    return _job_row(row)
+
+
+def list_jobs(conn: sqlite3.Connection, *, remote: bool | None = None) -> list[dict[str, Any]]:
+    """Return jobs newest first; pass ``remote`` to filter on the remote flag."""
+    if remote is None:
+        rows = conn.execute("SELECT * FROM jobs ORDER BY id DESC").fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM jobs WHERE remote = ? ORDER BY id DESC", (1 if remote else 0,)
+        ).fetchall()
+    return [_job_row(row) for row in rows]
+
+
+# --- applications -----------------------------------------------------------
+
+
+def create_application(
+    conn: sqlite3.Connection,
+    *,
+    profile_id: int,
+    job_id: int,
+    status: str = "saved",
+    notes: str | None = None,
+) -> int:
+    """Track a job for a profile and return the application id.
+
+    Raises ``ValueError`` for an unknown status and ``sqlite3.IntegrityError``
+    when the profile or job does not exist or the pair is already tracked.
+    """
+    _check_status(status)
+    cursor = conn.execute(
+        "INSERT INTO applications (profile_id, job_id, status, notes, applied_at, updated_at) "
+        "VALUES (?, ?, ?, ?, CASE WHEN ? = 'applied' THEN CURRENT_TIMESTAMP END, CURRENT_TIMESTAMP)",
+        (profile_id, job_id, status, notes, status),
+    )
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def get_application(conn: sqlite3.Connection, application_id: int) -> dict[str, Any] | None:
+    """Return one application, or None when it does not exist."""
+    row = conn.execute("SELECT * FROM applications WHERE id = ?", (application_id,)).fetchone()
+    return dict(row) if row is not None else None
+
+
+def list_applications(
+    conn: sqlite3.Connection, *, profile_id: int, status: str | None = None
+) -> list[dict[str, Any]]:
+    """Return a profile's applications with job title and company, newest update first."""
+    sql = (
+        "SELECT a.*, j.title AS job_title, j.company AS job_company "
+        "FROM applications a JOIN jobs j ON j.id = a.job_id WHERE a.profile_id = ?"
+    )
+    params: list[Any] = [profile_id]
+    if status is not None:
+        _check_status(status)
+        sql += " AND a.status = ?"
+        params.append(status)
+    sql += " ORDER BY a.updated_at DESC, a.id DESC"
+    return [dict(row) for row in conn.execute(sql, params).fetchall()]
+
+
+def update_application_status(conn: sqlite3.Connection, application_id: int, status: str) -> bool:
+    """Change an application's status and bump ``updated_at``.
+
+    The first move to ``applied`` stamps ``applied_at``; later changes keep it.
+    Returns True when a row was updated.
+    """
+    _check_status(status)
+    cursor = conn.execute(
+        "UPDATE applications SET status = ?, updated_at = CURRENT_TIMESTAMP, "
+        "applied_at = CASE WHEN ? = 'applied' AND applied_at IS NULL "
+        "THEN CURRENT_TIMESTAMP ELSE applied_at END "
+        "WHERE id = ?",
+        (status, status, application_id),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def update_application_notes(conn: sqlite3.Connection, application_id: int, notes: str | None) -> bool:
+    """Replace an application's notes and bump ``updated_at``. Returns True when updated."""
+    cursor = conn.execute(
+        "UPDATE applications SET notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        (notes, application_id),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
