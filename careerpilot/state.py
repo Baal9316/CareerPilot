@@ -39,3 +39,20 @@ def get_selected_job() -> dict | None:
 def set_selected_job(job: dict | None) -> None:
     """Remember the selected job; pass None to clear the selection."""
     st.session_state[SELECTED_JOB_KEY] = job
+
+
+# --- processed-upload bookkeeping -------------------------------------------
+
+
+_PROCESSED_UPLOADS_KEY = "processed_resume_uploads"
+
+
+def is_resume_upload_processed(file_id: str) -> bool:
+    """True when this resume upload was already extracted and stored."""
+    return file_id in st.session_state.get(_PROCESSED_UPLOADS_KEY, ())
+
+
+def mark_resume_upload_processed(file_id: str) -> None:
+    """Remember an upload so the next rerun does not store it again."""
+    processed = st.session_state.setdefault(_PROCESSED_UPLOADS_KEY, set())
+    processed.add(file_id)

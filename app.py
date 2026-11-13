@@ -35,8 +35,8 @@ def main() -> None:
         st.Page(chat.render, title="Chat", url_path="chat", icon=":material/chat:"),
     ]
     nav = st.navigation(pages)
-    _render_sidebar_status()
     nav.run()
+    _render_sidebar_status()
 
 
 if __name__ == "__main__":
