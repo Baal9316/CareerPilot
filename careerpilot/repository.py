@@ -269,3 +269,42 @@ def update_application_notes(conn: sqlite3.Connection, application_id: int, note
     )
     conn.commit()
     return cursor.rowcount > 0
+
+
+# --- resumes ----------------------------------------------------------------
+
+
+def create_resume(
+    conn: sqlite3.Connection,
+    *,
+    profile_id: int,
+    filename: str,
+    file_type: str,
+    raw_text: str,
+    parser: str,
+) -> int:
+    """Store one parsed resume upload and return its id.
+
+    ``file_type`` must be ``'pdf'`` or ``'docx'`` (the resumes CHECK allows
+    only those values).
+    """
+    if file_type not in ("pdf", "docx"):
+        raise ValueError(f"Unknown file type {file_type!r}; expected 'pdf' or 'docx'")
+    cursor = conn.execute(
+        "INSERT INTO resumes (profile_id, filename, file_type, raw_text, parser) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (profile_id, filename, file_type, raw_text, parser),
+    )
+    conn.commit()
+    row_id = cursor.lastrowid
+    if row_id is None:  # unreachable for a successful INSERT
+        raise RuntimeError("create_resume: INSERT did not return a row id")
+    return row_id
+
+
+def list_resumes(conn: sqlite3.Connection, *, profile_id: int) -> list[dict]:
+    """Return a profile's resume uploads, newest first."""
+    rows = conn.execute(
+        "SELECT * FROM resumes WHERE profile_id = ? ORDER BY id DESC", (profile_id,)
+    ).fetchall()
+    return [dict(row) for row in rows]
