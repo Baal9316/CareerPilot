@@ -5,9 +5,16 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+from careerpilot.config import load_settings
+
+SCHEMA_VERSION = 2
 
 SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS profiles (
     id INTEGER PRIMARY KEY,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -17,7 +24,11 @@ CREATE TABLE IF NOT EXISTS profiles (
     location TEXT,
     experience_level TEXT,
     work_arrangement TEXT CHECK (work_arrangement IN ('remote', 'hybrid', 'onsite', 'any')),
-    updated_at TEXT
+    updated_at TEXT,
+    raw_resume_text TEXT,
+    raw_linkedin_text TEXT,
+    extracted_json TEXT,
+    target_roles_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS resumes (
@@ -45,6 +56,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     url TEXT,
     posted_at TEXT,
     fetched_at TEXT,
+    remote INTEGER NOT NULL DEFAULT 0 CHECK (remote IN (0, 1)),
     UNIQUE (source, external_id)
 );
 
@@ -85,6 +97,10 @@ CREATE TABLE IF NOT EXISTS generated_documents (
     model TEXT
 );
 
+-- Networking tables (task 21) are added by a future migration. They link to
+-- jobs through a nullable job_id REFERENCES jobs(id) ON DELETE SET NULL, so a
+-- contact or referral outlives a deleted posting.
+
 -- Foreign-key indexes.
 CREATE INDEX IF NOT EXISTS ix_resumes_profile_id ON resumes(profile_id);
 CREATE INDEX IF NOT EXISTS ix_matches_resume_id ON matches(resume_id);
@@ -98,14 +114,32 @@ CREATE INDEX IF NOT EXISTS ix_generated_documents_job_id ON generated_documents(
 CREATE INDEX IF NOT EXISTS ix_applications_status ON applications(status);
 """
 
+#: Statements that upgrade an existing database to each version. A fresh
+#: database gets the full SCHEMA_SQL instead and skips these.
+MIGRATIONS: dict[int, tuple[str, ...]] = {
+    2: (
+        "ALTER TABLE profiles ADD COLUMN raw_resume_text TEXT",
+        "ALTER TABLE profiles ADD COLUMN raw_linkedin_text TEXT",
+        "ALTER TABLE profiles ADD COLUMN extracted_json TEXT",
+        "ALTER TABLE profiles ADD COLUMN target_roles_json TEXT",
+        "ALTER TABLE jobs ADD COLUMN remote INTEGER NOT NULL DEFAULT 0 CHECK (remote IN (0, 1))",
+    ),
+}
 
-def get_connection(path: str | Path) -> sqlite3.Connection:
+
+def default_db_path() -> Path:
+    """Database path from the ``DATABASE_PATH`` setting (default ``data/careerpilot.db``)."""
+    return Path(load_settings().database_path)
+
+
+def get_connection(path: str | Path | None = None) -> sqlite3.Connection:
     """Open a SQLite connection at *path* with FK enforcement and Row rows.
 
-    Creates the parent directory when it does not exist. Foreign keys are
-    enabled per connection (SQLite default is off).
+    *path* defaults to :func:`default_db_path`. Creates the parent directory
+    when it does not exist. Foreign keys are enabled per connection (SQLite
+    default is off).
     """
-    path = Path(path)
+    path = Path(path) if path is not None else default_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
@@ -113,16 +147,50 @@ def get_connection(path: str | Path) -> sqlite3.Connection:
     return connection
 
 
-def init_db(path: str | Path) -> None:
-    """Create all tables and indexes at *path* and stamp the schema version.
+def get_schema_version(connection: sqlite3.Connection) -> int:
+    """Return the schema version of an open database (0 for an empty one).
 
-    Idempotent: safe to call repeatedly. Sets ``PRAGMA user_version`` to
-    :data:`SCHEMA_VERSION` so future migrations can detect the schema age.
+    Reads the ``schema_version`` table when present, otherwise falls back to
+    ``PRAGMA user_version`` (databases created before the table existed).
     """
+    has_table = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'"
+    ).fetchone()
+    if has_table:
+        row = connection.execute("SELECT MAX(version) FROM schema_version").fetchone()
+        if row[0] is not None:
+            return int(row[0])
+    return int(connection.execute("PRAGMA user_version").fetchone()[0])
+
+
+def init_db(path: str | Path | None = None) -> Path:
+    """Create missing tables and indexes at *path* and record the schema version.
+
+    *path* defaults to :func:`default_db_path`. Idempotent: safe to call on
+    every app start. An older database is upgraded with :data:`MIGRATIONS`.
+    The version is recorded in the ``schema_version`` table and mirrored in
+    ``PRAGMA user_version``. Returns the database path.
+    """
+    path = Path(path) if path is not None else default_db_path()
     connection = get_connection(path)
     try:
+        current = get_schema_version(connection)
+        if current > SCHEMA_VERSION:
+            raise RuntimeError(
+                f"Database {path} is at schema version {current}, newer than "
+                f"this code ({SCHEMA_VERSION}). Update CareerPilot."
+            )
+        is_fresh = current == 0
         connection.executescript(SCHEMA_SQL)
+        if not is_fresh:
+            for version in range(current + 1, SCHEMA_VERSION + 1):
+                for statement in MIGRATIONS.get(version, ()):
+                    connection.execute(statement)
+        connection.execute(
+            "INSERT OR IGNORE INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,)
+        )
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.commit()
     finally:
         connection.close()
+    return path
