@@ -109,3 +109,8 @@ def render() -> None:
     st.subheader("Extracted text")
     preview = _preview(uploaded)
     st.text(preview[:PREVIEW_LIMIT] if preview else "(no text extracted)")
+    if not preview:
+        st.warning(
+            "No extractable text was found — image-based (scanned) PDFs need "
+            "OCR, which is planned. The upload was still stored."
+        )

@@ -63,3 +63,42 @@ def test_extract_text_rejects_unsupported_type():
 def test_extract_text_uppercase_extension():
     text = parsing.extract_text("Curriculum Vitae.PDF", _pdf_bytes(["Hello Work"]))
     assert "Hello Work" in text
+
+
+def test_extract_text_from_multipage_pdf():
+    doc = pymupdf.open()
+    try:
+        page1 = doc.new_page()
+        page1.insert_text((72, 72), "Page One Skills")
+        page2 = doc.new_page()
+        page2.insert_text((72, 72), "Page Two Education")
+        data = doc.tobytes()
+    finally:
+        doc.close()
+    text = parsing.extract_text("multi.pdf", data)
+    assert "Page One Skills" in text
+    assert "Page Two Education" in text
+
+
+def test_extract_text_preserves_unicode():
+    doc = pymupdf.open()
+    try:
+        page = doc.new_page()
+        page.insert_text((72, 72), "Zoë Müller — CV", fontname="helv")
+        page.insert_text((72, 120), "数据工程师", fontname="china-s")
+        data = doc.tobytes()
+    finally:
+        doc.close()
+    text = parsing.extract_text("résumé.pdf", data)
+    assert "Zoë Müller" in text
+    assert "数据工程师" in text
+
+
+def test_empty_pdf_returns_empty_string():
+    doc = pymupdf.open()
+    try:
+        doc.new_page()  # page with no text layer
+        data = doc.tobytes()
+    finally:
+        doc.close()
+    assert parsing.extract_text("blank.pdf", data) == ""
