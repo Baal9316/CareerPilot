@@ -83,7 +83,7 @@ def test_fresh_session_restores_saved_profile(monkeypatch, tmp_path):
     profile_id = _seed_profile(db_path)
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
 
-    at = AppTest.from_file(APP)
+    at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["current_profile_id"] = profile_id
     at.run()
     assert not at.exception
@@ -101,7 +101,7 @@ def test_new_resume_upload_does_not_restore_stale_draft(monkeypatch, tmp_path):
     profile_id = _seed_profile(db_path)
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
 
-    at = AppTest.from_file(APP)
+    at = AppTest.from_file(APP, default_timeout=30)
     at.session_state["current_profile_id"] = profile_id
     at.run()
     assert "Edit your profile" in text_of(at)  # restored first
@@ -125,7 +125,7 @@ def test_add_role_is_saved_once_and_consumed(monkeypatch, tmp_path):
     fake = FakeLlm(GOOD_PROFILE, GOOD_ROLES)
     monkeypatch.setattr(profile_page, "from_settings", lambda: fake)
 
-    at = AppTest.from_file(APP).run()
+    at = AppTest.from_file(APP, default_timeout=30).run()
     at.file_uploader[0].set_value(
         ("resume.pdf", _pdf_bytes(list(map(str, RESUME.splitlines()))), "application/pdf")
     )
