@@ -10,6 +10,10 @@ Status: project setup in progress.
 ## Pages
 Profile (resume upload + extracted profile) · Jobs (search & filters) · Matches · Drafts (cover letters & resume suggestions) · Tracker (applications) · Networking (contacts, meetings, follow-ups) · Chat (career Q&A)
 
+## Job data
+- Curated sample postings (default): `data/sample_jobs.json` — 30 varied, realistic roles across levels, locations and remote options. Used whenever no live API is configured.
+- Optional live search: set `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` and `ADZUNA_COUNTRY` in `.env`. The app then queries Adzuna with your confirmed target roles; if the key is missing or the API fails, it falls back to the sample set and shows a notice. Jobs are stored in SQLite without duplicates (`source` + `external_id` are unique).
+
 ## Database
 - Create or upgrade: `python scripts/init_db.py` (path from `DATABASE_PATH`, default `data/careerpilot.db`)
 - Schema, migrations and data-access functions: see `docs/database.md`
