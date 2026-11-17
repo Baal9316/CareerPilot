@@ -246,24 +246,22 @@ def _save_profile(profile_id: int, draft: dict) -> None:
         )
         submitted = st.form_submit_button("Save profile")
 
-    roles = state.get_draft_roles() or []
-    role_titles = [r.get("title", "") for r in roles if r.get("title")]
-    confirmed_titles = st.pills(
-        "Target roles (select the ones to keep; unselect to remove)",
-        options=role_titles,
-        selection_mode="multi",
-        key="role_pills",
-        default=role_titles,
-    )
-    new_role = st.text_input("Add a target role", key="new_role")
-    if new_role.strip() and st.button("Add role", key="add_role_btn"):
-        st.session_state["pending_role"] = new_role.strip()
-        st.rerun()
-
+    # Handle the save BEFORE the pills widget is created this run: the pill
+    # selection then re-initializes from the freshly saved draft, so a role
+    # added and saved is selected on the very next save (widget state cannot
+    # be written after the widget is instantiated).
     if submitted:
+        roles = state.get_draft_roles() or []
+        # The pills widget belongs to the previous run at this point, so its
+        # selection lives in session state (with the full current list as the
+        # fallback for a first-ever submit).
+        confirmed_titles = list(
+            st.session_state.get("role_pills")
+            or [r.get("title", "") for r in roles]
+        )
         contacts = _parse_contacts(contacts_text)
         skills = [line.strip() for line in skills_text.splitlines() if line.strip()]
-        extra_roles = [st.session_state.get("pending_role") or ""]
+        extra_roles = [st.session_state.pop("pending_role", None) or ""]
         extra_roles = [r for r in extra_roles if r and r not in confirmed_titles]
         all_titles = list(confirmed_titles) + extra_roles
         kept_roles = [r for r in roles if r.get("title") in all_titles]
@@ -307,6 +305,43 @@ def _save_profile(profile_id: int, draft: dict) -> None:
         state.set_draft_roles(kept_roles)
         st.success("Profile saved.")
 
+    # Roles for the confirmed-role chips. The widget re-initializes from the
+    # saved draft: drop any stale selection state, then create it with the
+    # full current role list defaulted to selected.
+    roles_after = state.get_draft_roles() or []
+    role_titles = [r.get("title", "") for r in roles_after if r.get("title")]
+    st.session_state.pop("role_pills", None)
+    st.pills(
+        "Target roles (select the ones to keep; unselect to remove)",
+        options=role_titles,
+        selection_mode="multi",
+        key="role_pills",
+        default=role_titles,
+    )
+    st.text_input("Add a target role", key="new_role")
+    if st.button("Add role", key="add_role_btn"):
+        st.session_state["pending_role"] = st.session_state.get("new_role", "").strip()
+        st.rerun()
+
+
+def _restore_draft(profile_id: int) -> None:
+    """Seed the editable form from a previously saved profile (no LLM call).
+
+    When the app restarts the session is fresh, but the extracted profile
+    and confirmed roles are already in SQLite — show them instead of making
+    the user rebuild.
+    """
+    conn = get_connection()
+    try:
+        profile = repository.get_profile(conn, profile_id)
+    except sqlite3.OperationalError:
+        profile = None
+    finally:
+        conn.close()
+    if profile and profile.get("extracted"):
+        state.set_draft_profile(profile["extracted"])
+        state.set_draft_roles(profile.get("target_roles") or [])
+
 
 def render() -> None:
     """Render the Profile page: uploader, extraction preview and stored state."""
@@ -316,28 +351,32 @@ def render() -> None:
     uploaded = st.file_uploader("Upload your resume (PDF or DOCX)", type=["pdf", "docx"])
     if uploaded is None:
         _profile_summary()
-        return
+    else:
+        key = _upload_key(uploaded)
+        if not state.is_resume_upload_processed(key):
+            try:
+                profile_id, _ = _store_upload(uploaded)
+                state.set_current_profile_id(profile_id)
+                state.mark_resume_upload_processed(key)
+                # A new resume invalidates any previously built profile: clear
+                # the draft so the stale data is not restored or edited further.
+                state.set_draft_profile(None)
+                state.set_draft_roles(None)
+                state.mark_draft_stale()
+                st.success(f"Resume stored for profile #{profile_id}.")
+            except ValueError as exc:
+                st.error(str(exc))
+            except Exception as exc:  # corrupt file or storage failure — surface, don't crash
+                st.error(f"Could not process the resume: {type(exc).__name__}: {exc}")
 
-    key = _upload_key(uploaded)
-    if not state.is_resume_upload_processed(key):
-        try:
-            profile_id, _ = _store_upload(uploaded)
-            state.set_current_profile_id(profile_id)
-            state.mark_resume_upload_processed(key)
-            st.success(f"Resume stored for profile #{profile_id}.")
-        except ValueError as exc:
-            st.error(str(exc))
-        except Exception as exc:  # corrupt file or storage failure — surface, don't crash
-            st.error(f"Could not process the resume: {type(exc).__name__}: {exc}")
-
-    st.subheader("Extracted text")
-    preview = _preview(uploaded)
-    st.text(preview[:PREVIEW_LIMIT] if preview else "(no text extracted)")
-    if not preview:
-        st.warning(
-            "No extractable text was found — image-based (scanned) PDFs need "
-            "OCR, which is planned. The upload was still stored."
-        )
+        st.subheader("Extracted text")
+        preview = _preview(uploaded)
+        st.text(preview[:PREVIEW_LIMIT] if preview else "(no text extracted)")
+        if not preview:
+            st.warning(
+                "No extractable text was found — image-based (scanned) PDFs need "
+                "OCR, which is planned. The upload was still stored."
+            )
 
     profile_id = state.get_current_profile_id()
     if profile_id is None:
@@ -345,6 +384,8 @@ def render() -> None:
 
     st.divider()
     st.subheader("AI profile")
+    if state.get_draft_profile() is None and not state.is_draft_stale():
+        _restore_draft(profile_id)
     draft = state.get_draft_profile()
     if draft is None:
         st.caption(
@@ -353,10 +394,11 @@ def render() -> None:
             "infers 3-5 target roles you can confirm or edit."
         )
         _linkedin_widgets()
+    else:
+        st.caption("Built from your resume and LinkedIn. Edit anything, then save.")
     if st.button("Build profile with AI", key="build_profile_btn"):
         _run_build(profile_id)
     # Re-read after the build: a successful build must show the editable
     # form on the very same run, not on the next interaction.
     if state.get_draft_profile() is not None:
-        st.caption("Built from your resume and LinkedIn. Edit anything, then save.")
         _save_profile(profile_id, state.get_draft_profile())

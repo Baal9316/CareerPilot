@@ -76,7 +76,12 @@ def get_draft_profile() -> dict | None:
 
 
 def set_draft_profile(profile: dict | None) -> None:
-    """Remember the built profile for the editable form; None clears it."""
+    """Remember the built profile for the editable form; None clears it.
+
+    Setting a draft also clears the stale flag — a fresh build (or a
+    restored one) always matches the current uploads.
+    """
+    st.session_state.pop(DRAFT_STALE_KEY, None)
     if profile is None:
         st.session_state.pop(DRAFT_PROFILE_KEY, None)
     else:
@@ -94,3 +99,18 @@ def set_draft_roles(roles: list[dict] | None) -> None:
         st.session_state.pop(DRAFT_ROLES_KEY, None)
     else:
         st.session_state[DRAFT_ROLES_KEY] = roles
+
+
+#: True when a new resume upload landed after the last build — the stored
+#: draft no longer matches the uploaded file, so it must not be restored.
+DRAFT_STALE_KEY = "draft_stale"
+
+
+def is_draft_stale() -> bool:
+    """True when the resume changed since the draft was built."""
+    return bool(st.session_state.get(DRAFT_STALE_KEY))
+
+
+def mark_draft_stale() -> None:
+    """Remember that the uploaded resume changed (invalidates the draft)."""
+    st.session_state[DRAFT_STALE_KEY] = True
