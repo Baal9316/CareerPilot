@@ -1,4 +1,18 @@
-"""Profile page: resume upload, text extraction and profile storage."""
+"""Profile page: resume upload, AI profile build (T08) and editable form.
+
+Flow:
+1. Upload a resume (PDF/DOCX) — stored as before.
+2. Optionally upload a LinkedIn profile PDF or paste its text (never
+   scraped; the file is read client-side only).
+3. "Build profile with AI" extracts a structured profile from both texts,
+   merges them (flagging disagreements), infers 3-5 target roles, stores
+   them, and shows an editable form.
+4. The user edits the form and confirms/removes/adds target roles, then
+   saves — the confirmed profile and roles go back into SQLite.
+
+All LLM calls happen only on the explicit button click; the unconfigured
+case surfaces a readable error instead of crashing.
+"""
 
 from __future__ import annotations
 
@@ -6,11 +20,13 @@ import sqlite3
 
 import streamlit as st
 
-from careerpilot import parsing, repository, state
+from careerpilot import parsing, profiling, repository, state
 from careerpilot.db import get_connection, init_db
+from careerpilot.llm import LlmError, from_settings
+from careerpilot.profiling import ProfileBuildError
 
 TITLE = "Profile"
-DESCRIPTION = "Upload your resume and review your extracted profile."
+DESCRIPTION = "Upload your resume (and optionally LinkedIn), then build your AI profile."
 PREVIEW_LIMIT = 2000
 EMPTY_STATE = (
     "No resume uploaded yet — upload a PDF or DOCX and your extracted "
@@ -84,6 +100,214 @@ def _preview(uploaded) -> str:
         return ""  # corrupt upload — the store path already surfaced the error
 
 
+# --- T08: profile builder ------------------------------------------------------
+
+
+def _linkedin_widgets() -> None:
+    """Render the optional LinkedIn input (upload PDF or paste text)."""
+    st.file_uploader(
+        "Optional: LinkedIn profile (PDF)",
+        type=["pdf"],
+        key="linkedin_file",
+        help="CareerPilot never scrapes or fetches LinkedIn — it only reads what you provide.",
+    )
+    st.text_area(
+        "Or paste your LinkedIn profile text:",
+        value="",
+        key="linkedin_paste",
+        help="Paste text from your LinkedIn profile. CareerPilot never scrapes or fetches LinkedIn.",
+    )
+
+
+def _linkedin_from_session() -> str:
+    """Read the LinkedIn input widgets from session state (empty when unset)."""
+    pasted = st.session_state.get("linkedin_paste") or ""
+    if pasted.strip():
+        return pasted.strip()
+    linkedin = st.session_state.get("linkedin_file")
+    if linkedin is not None:
+        try:
+            if parsing.file_type(linkedin.name):
+                return parsing.extract_text(linkedin.name, linkedin.getvalue())
+        except Exception:
+            st.error("Could not read the LinkedIn PDF — paste the profile text instead.")
+    return ""
+
+
+def _run_build(profile_id: int) -> None:
+    """Build the profile with the LLM and store it (draft + persisted)."""
+    conn = get_connection()
+    try:
+        profile = repository.get_profile(conn, profile_id)
+        resume_text = (profile or {}).get("raw_resume_text") or ""
+        if not resume_text.strip():
+            st.error("Your resume has no extractable text yet — upload a different file first.")
+            return
+        linkedin_text = _linkedin_from_session()
+        llm = from_settings()
+        built = profiling.build_profile(resume_text, llm, linkedin_text=linkedin_text or None)
+    except (LlmError, ProfileBuildError) as exc:
+        st.error(str(exc))
+        return
+    finally:
+        conn.close()
+
+    conn = get_connection()
+    try:
+        repository.update_profile(
+            conn,
+            profile_id,
+            raw_linkedin_text=linkedin_text or None,
+            extracted=built.profile.model_dump(),
+            target_roles=[role.model_dump() for role in built.target_roles],
+        )
+    finally:
+        conn.close()
+    state.set_draft_profile(built.profile.model_dump())
+    state.set_draft_roles([role.model_dump() for role in built.target_roles])
+    st.success(
+        f"Your AI profile is ready — {len(built.target_roles)} target roles inferred. "
+        "Review it below and save when you are happy."
+    )
+    for mismatch in built.mismatches:
+        st.warning(mismatch)
+
+
+def _format_contacts(contacts: dict) -> str:
+    return "\n".join(f"{label}: {value}" for label, value in contacts.items())
+
+
+def _parse_contacts(text: str) -> dict[str, str]:
+    contacts: dict[str, str] = {}
+    for line in text.splitlines():
+        if ":" in line:
+            label, value = line.split(":", 1)
+            label, value = label.strip(), value.strip()
+            if label and value:
+                contacts[label] = value
+    return contacts
+
+
+def _education_rows(profile: dict) -> list[dict]:
+    return [
+        {"school": e.get("school", ""), "degree": e.get("degree", ""), "dates": e.get("dates", "")}
+        for e in profile.get("education", [])
+    ]
+
+
+def _experience_rows(profile: dict) -> list[dict]:
+    return [
+        {
+            "employer": e.get("employer", ""),
+            "title": e.get("title", ""),
+            "dates": e.get("dates", ""),
+            "bullets": "\n".join(e.get("bullets", [])),
+        }
+        for e in profile.get("experience", [])
+    ]
+
+
+def _save_profile(profile_id: int, draft: dict) -> None:
+    """Persist the edited form: textual fields, lists, education/experience,
+    and the confirmed target roles."""
+    st.subheader("Edit your profile")
+    with st.form("profile_form"):
+        name = st.text_input("Name", value=draft.get("name", ""))
+        headline = st.text_input("Headline", value=draft.get("headline", ""))
+        summary = st.text_area("Summary", value=draft.get("summary", ""))
+        contacts_text = st.text_area(
+            "Contacts (one per line, label: value)",
+            value=_format_contacts(draft.get("contacts", {})),
+        )
+        skills_text = st.text_area(
+            "Skills (one per line)",
+            value="\n".join(draft.get("skills", [])),
+        )
+        education = st.data_editor(
+            _education_rows(draft),
+            num_rows="dynamic",
+            key="edu_editor",
+            column_config={
+                "school": st.column_config.TextColumn("School"),
+                "degree": st.column_config.TextColumn("Degree"),
+                "dates": st.column_config.TextColumn("Dates"),
+            },
+        )
+        experience = st.data_editor(
+            _experience_rows(draft),
+            num_rows="dynamic",
+            key="exp_editor",
+            column_config={
+                "employer": st.column_config.TextColumn("Employer"),
+                "title": st.column_config.TextColumn("Title"),
+                "dates": st.column_config.TextColumn("Dates"),
+                "bullets": st.column_config.TextColumn("Bullets (one per line)"),
+            },
+        )
+        submitted = st.form_submit_button("Save profile")
+
+    roles = state.get_draft_roles() or []
+    role_titles = [r.get("title", "") for r in roles if r.get("title")]
+    confirmed_titles = st.pills(
+        "Target roles (select the ones to keep; unselect to remove)",
+        options=role_titles,
+        selection_mode="multi",
+        key="role_pills",
+        default=role_titles,
+    )
+    new_role = st.text_input("Add a target role", key="new_role")
+    if new_role.strip() and st.button("Add role", key="add_role_btn"):
+        st.session_state["pending_role"] = new_role.strip()
+        st.rerun()
+
+    if submitted:
+        contacts = _parse_contacts(contacts_text)
+        skills = [line.strip() for line in skills_text.splitlines() if line.strip()]
+        extra_roles = [st.session_state.get("pending_role") or ""]
+        extra_roles = [r for r in extra_roles if r and r not in confirmed_titles]
+        all_titles = list(confirmed_titles) + extra_roles
+        kept_roles = [r for r in roles if r.get("title") in all_titles]
+        for title in all_titles:
+            if not any(r.get("title") == title for r in kept_roles):
+                kept_roles.append({"title": title, "seniority": "", "industries": [], "evidence": []})
+        extracted = {
+            "name": name.strip(),
+            "headline": headline.strip(),
+            "contacts": contacts,
+            "summary": summary.strip(),
+            "skills": skills,
+            "open_to_roles": draft.get("open_to_roles", []),
+            "education": [
+                {"school": row.get("school", ""), "degree": row.get("degree", ""), "dates": row.get("dates", "")}
+                for row in education
+            ],
+            "experience": [
+                {
+                    "employer": row.get("employer", ""),
+                    "title": row.get("title", ""),
+                    "dates": row.get("dates", ""),
+                    "bullets": [line.strip() for line in str(row.get("bullets", "")).splitlines() if line.strip()],
+                }
+                for row in experience
+            ],
+        }
+        conn = get_connection()
+        try:
+            repository.update_profile(
+                conn,
+                profile_id,
+                name=extracted["name"] or None,
+                email=contacts.get("email"),
+                extracted=extracted,
+                target_roles=kept_roles,
+            )
+        finally:
+            conn.close()
+        state.set_draft_profile(extracted)
+        state.set_draft_roles(kept_roles)
+        st.success("Profile saved.")
+
+
 def render() -> None:
     """Render the Profile page: uploader, extraction preview and stored state."""
     st.title(TITLE)
@@ -114,3 +338,25 @@ def render() -> None:
             "No extractable text was found — image-based (scanned) PDFs need "
             "OCR, which is planned. The upload was still stored."
         )
+
+    profile_id = state.get_current_profile_id()
+    if profile_id is None:
+        return
+
+    st.divider()
+    st.subheader("AI profile")
+    draft = state.get_draft_profile()
+    if draft is None:
+        st.caption(
+            "Give the AI your resume text (already on file) and, optionally, "
+            "your LinkedIn profile — it builds a structured profile and "
+            "infers 3-5 target roles you can confirm or edit."
+        )
+        _linkedin_widgets()
+    if st.button("Build profile with AI", key="build_profile_btn"):
+        _run_build(profile_id)
+    # Re-read after the build: a successful build must show the editable
+    # form on the very same run, not on the next interaction.
+    if state.get_draft_profile() is not None:
+        st.caption("Built from your resume and LinkedIn. Edit anything, then save.")
+        _save_profile(profile_id, state.get_draft_profile())
