@@ -223,8 +223,8 @@ def fetch_adzuna_jobs(
 ) -> list[dict[str, Any]]:
     """Query the Adzuna API and return normalized postings.
 
-    Runs one query per confirmed target role joined into the ``what`` term
-    (when roles are given), dedupes identical ``external_id`` values across
+    Runs one query per confirmed target role (each role as its own ``what``
+    term), dedupes identical ``external_id`` values across
     queries and caps the total at *max_jobs*. Raises :class:`JobApiError`
     when the API keys are missing or any request fails — callers are expected
     to fall back to :func:`load_sample_jobs`. Pass *http_client* (e.g. one
