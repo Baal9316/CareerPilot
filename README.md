@@ -8,7 +8,13 @@ Status: project setup in progress.
 - App: `.venv/bin/streamlit run app.py`
 
 ## Pages
-Profile (resume upload + extracted profile) · Jobs (search & filters) · Matches · Drafts (cover letters & resume suggestions) · Tracker (applications) · Networking (contacts, meetings, follow-ups) · Chat (career Q&A)
+Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Drafts (cover letters & resume suggestions) · Tracker (applications) · Networking (contacts, meetings, follow-ups) · Chat (career Q&A)
+
+## AI profile (T08)
+- After uploading a resume, optionally add a LinkedIn profile (PDF upload or pasted text) and click **Build profile with AI**.
+- The LLM extracts a structured profile (name, contacts, headline, skills, education, experience, summary), merges the two sources — keeping both renderings and flagging disagreements when they conflict — and infers 3–5 target roles with the evidence behind each (LinkedIn headline and "open to" roles are strong signals).
+- The result appears in an editable form with target roles as confirm/remove/add chips; saving writes it to the `profiles` table (`extracted_json`, `target_roles_json`).
+- Set `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` in `.env` (see `.env.example`) — the LLM is only called when you click the build button.
 
 ## Job data
 - Curated sample postings (default): `data/sample_jobs.json` — 30 varied, realistic roles across levels, locations and remote options. Used whenever no live API is configured.

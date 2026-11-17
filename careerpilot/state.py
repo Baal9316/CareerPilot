@@ -56,3 +56,61 @@ def mark_resume_upload_processed(file_id: str) -> None:
     """Remember an upload so the next rerun does not store it again."""
     processed = st.session_state.setdefault(_PROCESSED_UPLOADS_KEY, set())
     processed.add(file_id)
+
+
+# --- T08: draft profile built from resume + LinkedIn --------------------------
+
+
+#: st.session_state key holding the last AI-built profile (dict) while the
+#: user reviews and edits it in the form before saving.
+DRAFT_PROFILE_KEY = "draft_profile"
+
+#: st.session_state key holding the inferred target roles (list of dicts)
+#: while the user confirms/removes them via the pills widget.
+DRAFT_ROLES_KEY = "draft_roles"
+
+
+def get_draft_profile() -> dict | None:
+    """Return the latest AI-built profile dict, or None."""
+    return st.session_state.get(DRAFT_PROFILE_KEY)
+
+
+def set_draft_profile(profile: dict | None) -> None:
+    """Remember the built profile for the editable form; None clears it.
+
+    Setting a draft also clears the stale flag — a fresh build (or a
+    restored one) always matches the current uploads.
+    """
+    st.session_state.pop(DRAFT_STALE_KEY, None)
+    if profile is None:
+        st.session_state.pop(DRAFT_PROFILE_KEY, None)
+    else:
+        st.session_state[DRAFT_PROFILE_KEY] = profile
+
+
+def get_draft_roles() -> list[dict] | None:
+    """Return the inferred target roles (list of dicts), or None."""
+    return st.session_state.get(DRAFT_ROLES_KEY)
+
+
+def set_draft_roles(roles: list[dict] | None) -> None:
+    """Remember the inferred roles for the pills; None clears them."""
+    if roles is None:
+        st.session_state.pop(DRAFT_ROLES_KEY, None)
+    else:
+        st.session_state[DRAFT_ROLES_KEY] = roles
+
+
+#: True when a new resume upload landed after the last build — the stored
+#: draft no longer matches the uploaded file, so it must not be restored.
+DRAFT_STALE_KEY = "draft_stale"
+
+
+def is_draft_stale() -> bool:
+    """True when the resume changed since the draft was built."""
+    return bool(st.session_state.get(DRAFT_STALE_KEY))
+
+
+def mark_draft_stale() -> None:
+    """Remember that the uploaded resume changed (invalidates the draft)."""
+    st.session_state[DRAFT_STALE_KEY] = True
