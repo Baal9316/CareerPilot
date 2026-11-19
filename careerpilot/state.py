@@ -114,3 +114,23 @@ def is_draft_stale() -> bool:
 def mark_draft_stale() -> None:
     """Remember that the uploaded resume changed (invalidates the draft)."""
     st.session_state[DRAFT_STALE_KEY] = True
+
+
+# --- Tracker: two-step remove confirmation -------------------------------------
+
+
+#: st.session_state key holding the application id awaiting "Confirm remove".
+PENDING_REMOVAL_KEY = "tracker_pending_removal"
+
+
+def get_pending_removal() -> int | None:
+    """Return the application id the user asked to remove, or None."""
+    return st.session_state.get(PENDING_REMOVAL_KEY)
+
+
+def set_pending_removal(application_id: int | None) -> None:
+    """Remember which application awaits confirmation; None cancels."""
+    if application_id is None:
+        st.session_state.pop(PENDING_REMOVAL_KEY, None)
+    else:
+        st.session_state[PENDING_REMOVAL_KEY] = application_id

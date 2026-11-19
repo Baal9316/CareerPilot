@@ -164,7 +164,8 @@ erDiagram
 | --- | --- |
 | Profiles | `create_profile`, `get_profile`, `get_latest_profile`, `update_profile` |
 | Jobs | `upsert_job`, `get_job`, `list_jobs(remote=...)` |
-| Applications | `create_application`, `get_application`, `list_applications(profile_id, status=...)`, `update_application_status`, `update_application_notes` |
+| Applications | `create_application`, `get_application`, `list_applications(profile_id, status=...)`, `update_application_status`, `update_application_notes`, `update_application_applied_at`, `delete_application`, `count_applications_by_status` |
+| Networking (placeholder) | `referral_statuses` — empty until task 21 adds referral data |
 
 Each function takes a connection from `db.get_connection()` and returns plain dicts
 (`extracted` / `target_roles` decoded from JSON, `remote` as a bool). Values are always

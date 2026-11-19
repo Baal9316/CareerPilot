@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import date
 from typing import Any
 
 APPLICATION_STATUSES = ("saved", "applied", "interviewing", "offer", "rejected", "withdrawn")
@@ -269,6 +270,52 @@ def update_application_notes(conn: sqlite3.Connection, application_id: int, note
     )
     conn.commit()
     return cursor.rowcount > 0
+
+
+
+def update_application_applied_at(
+    conn: sqlite3.Connection, application_id: int, applied_on: date | None
+) -> bool:
+    """Set (or clear, with None) the date the user applied and bump ``updated_at``.
+
+    Stored as ``YYYY-MM-DD``. Returns True when a row was updated.
+    """
+    value = applied_on.isoformat() if applied_on is not None else None
+    cursor = conn.execute(
+        "UPDATE applications SET applied_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        (value, application_id),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def delete_application(conn: sqlite3.Connection, application_id: int) -> bool:
+    """Stop tracking a job (the job posting itself is kept). Returns True when removed."""
+    cursor = conn.execute("DELETE FROM applications WHERE id = ?", (application_id,))
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def count_applications_by_status(conn: sqlite3.Connection, *, profile_id: int) -> dict[str, int]:
+    """Return ``{status: count}`` for every status in :data:`APPLICATION_STATUSES` (zeros included)."""
+    counts = dict.fromkeys(APPLICATION_STATUSES, 0)
+    rows = conn.execute(
+        "SELECT status, COUNT(*) AS n FROM applications WHERE profile_id = ? GROUP BY status",
+        (profile_id,),
+    ).fetchall()
+    for row in rows:
+        counts[row["status"]] = int(row["n"])
+    return counts
+
+
+def referral_statuses(conn: sqlite3.Connection, *, profile_id: int) -> dict[int, str]:
+    """Return ``{job_id: referral status}`` for a profile's tracked jobs.
+
+    Placeholder until the networking tables exist (task 21): always empty, so
+    the Tracker shows no referral badge. Task 21 replaces the body with a
+    query over its referral data, keeping this signature.
+    """
+    return {}
 
 
 # --- resumes ----------------------------------------------------------------
