@@ -134,3 +134,27 @@ def set_pending_removal(application_id: int | None) -> None:
         st.session_state.pop(PENDING_REMOVAL_KEY, None)
     else:
         st.session_state[PENDING_REMOVAL_KEY] = application_id
+
+
+# --- task 09: last job-search run (criteria + results) ----------------------
+
+
+_SEARCH_RESULTS_KEY = "job_search_results"
+
+
+def set_search_results(criteria: dict, jobs: list[dict]) -> None:
+    """Remember the last applied criteria and their results for re-renders."""
+    st.session_state[_SEARCH_RESULTS_KEY] = {"criteria": criteria, "jobs": jobs}
+
+
+def get_search_results() -> tuple[dict | None, list[dict]]:
+    """Return ``(criteria, jobs)`` from the last search, or ``(None, [])``."""
+    data = st.session_state.get(_SEARCH_RESULTS_KEY)
+    if not data:
+        return None, []
+    return data["criteria"], data["jobs"]
+
+
+def clear_search_results() -> None:
+    """Forget the last search so the page shows its empty state again."""
+    st.session_state.pop(_SEARCH_RESULTS_KEY, None)
