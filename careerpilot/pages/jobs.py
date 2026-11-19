@@ -28,6 +28,7 @@ from careerpilot.job_filters import (
     format_pay,
 )
 from careerpilot.jobdata import fetch_and_store_jobs
+from careerpilot.logos import company_logo_url
 
 TITLE = "Jobs"
 DESCRIPTION = "Search and filter job postings."
@@ -36,15 +37,15 @@ EMPTY_STATE = "No jobs match those filters — widen the search to see more post
 _REMOTE_OPTIONS = ("Any", "Remote", "Onsite")
 
 
-def _load_jobs(conn: sqlite3.Connection) -> tuple[list[dict], str | None, list[dict]]:
-    """Refresh postings and return them plus the source notice and target roles."""
+def _load_jobs(conn: sqlite3.Connection) -> tuple[list[dict], str, list[dict]]:
+    """Refresh postings and return them plus the source name and target roles."""
     profile_id = state.get_current_profile_id()
     profile = repo.get_profile(conn, profile_id) if profile_id is not None else None
     if profile is None:
         profile = repo.get_latest_profile(conn)
     roles = [role for role in (profile or {}).get("target_roles") or [] if role and role.get("title")]
     result = fetch_and_store_jobs(conn, target_roles=[role["title"] for role in roles] or None)
-    return repo.list_jobs(conn), (result.notice if result.notice else None), roles
+    return repo.list_jobs(conn), result.source, roles
 
 
 def _connected_companies(conn: sqlite3.Connection) -> set[str]:
@@ -85,7 +86,9 @@ def _render_results(
         annotated = annotate_job(job)
         is_saved = job["id"] in saved_ids
         with st.container(border=True):
-            col_title, col_actions = st.columns([3.4, 1.1], vertical_alignment="center")
+            col_logo, col_title, col_actions = st.columns([0.55, 3.0, 1.2], vertical_alignment="center")
+            with col_logo:
+                st.image(company_logo_url(job), width=40)
             with col_title:
                 st.markdown(f"**{job['title']}**")
                 st.caption(job.get("company") or "—")
@@ -137,7 +140,7 @@ def render() -> None:
     db.init_db()
     conn = db.get_connection()
     try:
-        jobs, source_notice, target_roles = _load_jobs(conn)
+        jobs, source, target_roles = _load_jobs(conn)
         profile_id = state.get_current_profile_id()
         if profile_id is None:
             latest = repo.get_latest_profile(conn)
@@ -152,8 +155,14 @@ def render() -> None:
         st.error(f"Could not load job data: {exc}")
         return
 
-    if source_notice:
-        st.caption(f"ℹ️ {source_notice}")
+    if source == "sample":
+        st.info(
+            "ℹ️ Showing **curated sample postings** (fictional companies). "
+            "Live jobs from real companies with real postings will appear here "
+            "once the Adzuna API key is configured."
+        )
+    else:
+        st.caption("Live job postings via the Adzuna API.")
 
     facets_data = facets(jobs)
     connected = _connected_companies(conn)
