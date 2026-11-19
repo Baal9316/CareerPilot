@@ -41,7 +41,7 @@ class FakeLlm:
         return payload
 
 
-def _verdict(score=82, matched=("python", "sql"), missing=("docker",), explanation="Solid base; Docker missing."):
+def _verdict(score: Any = 82, matched=("python", "sql"), missing=("docker",), explanation="Solid base; Docker missing."):
     return json.dumps(
         {"score": score, "matched_skills": list(matched), "missing_skills": list(missing), "explanation": explanation}
     )
@@ -70,6 +70,12 @@ def test_deterministic_full_overlap_scores_100():
     result = matching.deterministic_match(resume, f"Backend Engineer\nPython Docker PostgreSQL")
     assert result.score == 100
     assert not result.missing_skills
+
+
+def test_deterministic_trailing_punctuation_normalized():
+    result = matching.deterministic_match("PostgreSQL experience", "Requires PostgreSQL, Docker.")
+    assert "postgresql" in result.matched_skills
+    assert result.score == 50  # postgresql matched, docker missing -> 1 of 2
 
 
 # --- LLM path ----------------------------------------------------------------
@@ -134,6 +140,122 @@ def test_build_messages_include_structured_profile():
     assert '"skills"' in messages[1]["content"]
 
 
+# --- LLM response shape and boundaries ---------------------------------------
+
+
+def test_llm_extra_json_fields_are_tolerated():
+    verdict = json.loads(_verdict())
+    verdict["unexpected_field"] = "ignored"
+    fake = FakeLlm([json.dumps(verdict)])
+    result = matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC)
+    assert result.source == "llm"
+    assert result.score == 82
+
+
+def test_llm_json_array_falls_back():
+    fake = FakeLlm(["[1, 2, 3]"])
+    assert matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC).source == "deterministic"
+
+
+def test_llm_empty_string_falls_back():
+    fake = FakeLlm([""])
+    assert matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC).source == "deterministic"
+
+
+def test_llm_float_score_rounds_down():
+    fake = FakeLlm([_verdict(score=88.7)])
+    assert matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC).score == 88
+
+
+def test_llm_string_score_parses():
+    fake = FakeLlm([_verdict(score="85")])
+    assert matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC).score == 85
+
+
+def test_llm_none_score_clamps_to_zero():
+    fake = FakeLlm([_verdict(score=None)])
+    assert matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC).score == 0
+
+
+def test_score_boundaries_zero_and_hundred():
+    fake = FakeLlm([_verdict(score=0)])
+    assert matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC).score == 0
+    fake = FakeLlm([_verdict(score=100)])
+    assert matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC).score == 100
+
+
+def test_llm_empty_skills_lists_are_kept():
+    fake = FakeLlm([_verdict(matched=(), missing=())])
+    result = matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC)
+    assert result.source == "llm"
+    assert result.matched_skills == []
+    assert result.missing_skills == []
+
+
+# --- fallback behaviour ------------------------------------------------------
+
+
+def test_llm_timeout_falls_back():
+    import httpx
+
+    fake = FakeLlm([httpx.TimeoutException("request timed out")])
+    result = matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC)
+    assert result.source == "deterministic"
+    assert len(fake.calls) == 1  # timeout is terminal, no retry
+
+
+def test_any_client_failure_falls_back():
+    fake = FakeLlm([RuntimeError("connection refused")])
+    result = matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC)
+    assert result.source == "deterministic"
+
+
+# --- incomplete inputs -------------------------------------------------------
+
+
+def test_empty_resume_scores_zero_without_llm_call():
+    fake = FakeLlm([_verdict(score=95)])  # would succeed if called
+    result = matching.match_resume_to_job(fake, "", JOB_TITLE, JOB_DESC)
+    assert result.source == "deterministic"
+    assert result.score == 0
+    assert fake.calls == []  # the LLM is never consulted for an empty resume
+
+
+def test_empty_job_scores_zero_without_llm_call():
+    fake = FakeLlm([_verdict(score=95)])
+    result = matching.match_resume_to_job(fake, RESUME, "", "")
+    assert result.source == "deterministic"
+    assert result.score == 0
+    assert fake.calls == []
+
+
+def test_missing_job_description_uses_title_only():
+    fake = FakeLlm([_verdict(score=60)])
+    result = matching.match_resume_to_job(fake, RESUME, "Backend Engineer", "")
+    assert result.source == "llm"  # title alone is enough to score
+
+
+# --- grounding and privacy ---------------------------------------------------
+
+
+def test_system_prompt_grounds_and_disallows_invention():
+    prompt = matching.MATCH_SYSTEM_PROMPT.lower()
+    assert "never invent" in prompt
+    assert "ground" in prompt
+    assert "advisory" in prompt
+
+
+def test_failure_error_never_leaks_key_or_resume_content():
+    secret = "sk-SENTINEL-1234567890"
+    resume_snippet = "PRIVATE RESUME LINE 42"
+    fake = FakeLlm([LlmError(f"auth failed with {secret}; saw {resume_snippet}")])
+    result = matching.match_resume_to_job(fake, RESUME, JOB_TITLE, JOB_DESC)
+    assert result.source == "deterministic"
+    rendered = repr(result) + result.explanation
+    assert secret not in rendered
+    assert "PRIVATE RESUME LINE 42" not in rendered
+
+
 # --- match repository --------------------------------------------------------
 
 
@@ -173,6 +295,47 @@ def test_create_or_update_match_upserts(conn):
     assert match["score"] == 95
     assert match["explanation"] == "v2"
     assert match["matched_skills"] == ["python"]
+
+
+def test_rematching_never_duplicates_rows(conn):
+    _, resume_id, job_id = _seed_pair(conn)
+    for score in (10, 40, 90):
+        repository.create_or_update_match(
+            conn, resume_id=resume_id, job_id=job_id, score=score,
+            matched_skills=["python"], missing_skills=[], explanation=f"v{score}", model=None,
+        )
+    count = conn.execute("SELECT COUNT(*) FROM matches WHERE resume_id = ?", (resume_id,)).fetchone()[0]
+    assert count == 1
+    refreshed = repository.get_match(conn, resume_id=resume_id, job_id=job_id)
+    assert refreshed is not None
+    assert refreshed["score"] == 90
+
+
+def test_match_explanation_and_skills_roundtrip(conn):
+    _, resume_id, job_id = _seed_pair(conn)
+    repository.create_or_update_match(
+        conn, resume_id=resume_id, job_id=job_id, score=64,
+        matched_skills=["python", "sql"], missing_skills=["docker"],
+        explanation="Solid base; Docker missing.", model="Qwen3.6-35B-A3B",
+    )
+    match = repository.get_match(conn, resume_id=resume_id, job_id=job_id)
+    assert match is not None
+    assert match["matched_skills"] == ["python", "sql"]
+    assert match["missing_skills"] == ["docker"]
+    assert match["explanation"] == "Solid base; Docker missing."
+    assert match["model"] == "Qwen3.6-35B-A3B"
+
+
+def test_empty_skill_lists_roundtrip(conn):
+    _, resume_id, job_id = _seed_pair(conn)
+    repository.create_or_update_match(
+        conn, resume_id=resume_id, job_id=job_id, score=50,
+        matched_skills=[], missing_skills=[], explanation="No skills listed.", model=None,
+    )
+    match = repository.get_match(conn, resume_id=resume_id, job_id=job_id)
+    assert match is not None
+    assert match["matched_skills"] == []
+    assert match["missing_skills"] == []
 
 
 def test_create_or_update_match_rejects_bad_score(conn):
