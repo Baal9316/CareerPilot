@@ -1,14 +1,22 @@
 """Unit tests for the job-search filter engine (task 09) — no Streamlit, no DB."""
 
+from datetime import date, timedelta
+
 from careerpilot.job_filters import (
     apply_filters,
     annotate_job,
+    days_since_posted,
     derive_degrees,
+    derive_experience_level,
     derive_industries,
     derive_job_type,
     facets,
     format_pay,
+    is_posted_within,
+    matches_target_role,
 )
+
+TODAY = date.today()
 
 
 def _job(**overrides):
@@ -24,6 +32,7 @@ def _job(**overrides):
         "salary_min": 70000.0,
         "salary_max": 95000.0,
         "remote": False,
+        "posted_at": (TODAY - timedelta(days=10)).isoformat(),
     }
     job.update(overrides)
     return job
@@ -169,3 +178,88 @@ def test_format_pay():
     assert format_pay(_job(salary_min=70000, salary_max=95000)) == "$70,000–$95,000"
     assert format_pay(_job(salary_min=None, salary_max=120000)) == "$120,000"
     assert format_pay(_job(salary_min=None, salary_max=None)) == "Pay not listed"
+
+
+# --- experience level --------------------------------------------------------
+
+
+def test_derive_experience_level_from_title_words():
+    assert derive_experience_level("Senior Data Analyst", "SQL and dashboards") == "senior"
+    assert derive_experience_level("Principal Engineer", "Systems") == "lead"
+    assert derive_experience_level("Junior Analyst", "Excel") == "junior"
+    assert derive_experience_level("Data Analyst", "Mid-level role") == "mid_level"
+
+
+def test_derive_experience_level_from_years():
+    assert derive_experience_level("Analyst", "Five plus years of analytics") == "senior"
+    assert derive_experience_level("Analyst", "3-5 years of SQL") == "senior"
+    assert derive_experience_level("Analyst", "1-2 years of experience") == "junior"
+    assert derive_experience_level("Analyst", "No experience required") is None
+
+
+def test_annotate_job_includes_experience_level():
+    assert annotate_job(_job(title="Senior Data Analyst"))["experience_level"] == "senior"
+    entry_job = _job(title="Data Analyst", description="Entry-level analyst, recent graduates welcome")
+    assert annotate_job(entry_job)["experience_level"] == "junior"
+
+
+def test_experience_level_filter():
+    jobs = [
+        _job(id=1, title="Senior Data Analyst"),
+        _job(id=2, title="Data Analyst", description="Mid-level, SQL"),
+        _job(id=3, title="Data Analyst", description="Dashboards only"),
+    ]
+    assert [j["id"] for j in apply_filters(jobs, experience_levels=["senior"])] == [1]
+    assert [j["id"] for j in apply_filters(jobs, experience_levels=["mid_level"])] == [2]
+    # Unknown levels are hidden once the filter is active.
+    assert [j["id"] for j in apply_filters(jobs, experience_levels=["junior"])] == []
+
+
+# --- posted date -------------------------------------------------------------
+
+
+def test_days_since_posted_and_window():
+    recent = (TODAY - timedelta(days=7)).isoformat()
+    assert days_since_posted(recent) == 7
+    assert is_posted_within(recent, 7) is True
+    assert is_posted_within(recent, 6) is False
+    assert days_since_posted(None) is None
+    assert days_since_posted("not-a-date") is None
+    assert is_posted_within(None, 30) is False
+
+
+def test_posted_filter_only_keeps_recent():
+    jobs = [
+        _job(id=1, posted_at=(TODAY - timedelta(days=3)).isoformat()),
+        _job(id=2, posted_at=(TODAY - timedelta(days=25)).isoformat()),
+        _job(id=3, posted_at=None),
+    ]
+    assert [j["id"] for j in apply_filters(jobs, posted_within_days=7)] == [1]
+    assert [j["id"] for j in apply_filters(jobs, posted_within_days=30)] == [1, 2]
+
+
+# --- target-role pre-filter (task 08) ----------------------------------------
+
+
+def test_matches_target_role_by_title_token():
+    roles = [{"title": "Data Scientist", "industries": ["Technology"]}]
+    assert matches_target_role(_job(title="Senior Data Scientist"), roles)
+    assert not matches_target_role(_job(title="Marketing Manager"), roles)
+
+
+def test_matches_target_role_by_industry():
+    roles = [{"title": "Analytics Lead", "industries": ["Data & Analytics"]}]
+    assert matches_target_role(
+        _job(title="Reporting Analyst", description="Dashboards and SQL"), roles
+    )
+    assert not matches_target_role(_job(title="Barista", description="Coffee"), roles)
+
+
+def test_target_roles_param_pre_filters():
+    jobs = [
+        _job(id=1, title="Data Analyst"),
+        _job(id=2, title="UX Designer"),
+    ]
+    roles = [{"title": "Data Analyst", "industries": []}]
+    assert [j["id"] for j in apply_filters(jobs, target_roles=roles)] == [1]
+    assert len(apply_filters(jobs, target_roles=None)) == 2

@@ -12,6 +12,7 @@ never mutates the input jobs.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any, Iterable
 
 JOB_TYPE_LABELS = {
@@ -26,6 +27,20 @@ DEGREE_LABELS = {
     "mba": "MBA",
     "phd": "PhD",
 }
+
+EXPERIENCE_LABELS = {
+    "junior": "Entry / Junior",
+    "mid_level": "Mid-level",
+    "senior": "Senior",
+    "lead": "Lead / Principal",
+}
+
+#: Posted-date options: (label, max days). Missing dates are hidden when a
+#: window is selected (the filter is strict, like the pay filter).
+POSTED_WINDOWS = (("Any time", None), ("Last 7 days", 7), ("Last 30 days", 30))
+
+_MAX_DAYS_SENIOR = 5
+_MAX_DAYS_JUNIOR = 2
 
 _INTERNSHIP_RE = re.compile(r"\bintern(?:ship)?\b", re.IGNORECASE)
 _PART_TIME_RE = re.compile(r"\bpart[- ]time\b", re.IGNORECASE)
@@ -56,6 +71,123 @@ _MASTER_RE = re.compile(
 )
 _MBA_RE = re.compile(r"\bmba\b", re.IGNORECASE)
 _PHD_RE = re.compile(r"\bph\.?d\.?\b|\bdoctoral\b|\bdoctorate\b", re.IGNORECASE)
+
+# --- experience level --------------------------------------------------------
+
+_LEAD_RE = re.compile(r"\blead\b|\bprincipal\b|\bdirector\b|\bhead of\b", re.IGNORECASE)
+_SENIOR_RE = re.compile(r"\bsenior\b|\bsr\.?\b|\bstaff\b", re.IGNORECASE)
+_JUNIOR_RE = re.compile(
+    r"\bjunior\b|\bjr\.?\b|\bentry[- ]level\b|\bentry\b|\bnew grad(?:uate)?\b|"
+    r"\brecent grad(?:uate)?\b|\b0[- ]to?[- ]2\b|\b0-2\b|\b1-2\b|\bless than 2\b",
+    re.IGNORECASE,
+)
+_MID_RE = re.compile(r"\bmid[- ]level\b|\bmid\b", re.IGNORECASE)
+#: "N+ years", "N-M years" or spelled-out years ("five plus years").
+_YEARS_RE = re.compile(
+    r"\b(\d{1,2})\s*(?:\+|plus)?\s*(?:years?|yrs?)\b|\b(\d{1,2})[- ](\d{1,2})\s*(?:years?|yrs?)\b",
+    re.IGNORECASE,
+)
+_WORD_YEARS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+}
+_WORD_YEARS_RE = re.compile(
+    r"\b(" + "|".join(_WORD_YEARS) + r")\s*(?:\+|plus)?\s*(?:years?|yrs?)\b", re.IGNORECASE
+)
+
+
+def derive_experience_level(title: str, description: str) -> str | None:
+    """Classify the seniority a posting asks for, or None when unknown.
+
+    Explicit title words win ("Senior", "Principal", "Junior"), then an
+    explicit "mid-level", then posted year requirements (5+ → senior,
+    3-4 → mid, 0-2 → junior). Postings with no signal return None so the
+    filter can treat them as unknown instead of guessing.
+    """
+    text = f"{title} {description}"
+    if _LEAD_RE.search(text):
+        return "lead"
+    if _SENIOR_RE.search(text):
+        return "senior"
+    if _JUNIOR_RE.search(text):
+        return "junior"
+    if _MID_RE.search(text):
+        return "mid_level"
+    match = _YEARS_RE.search(text) or _WORD_YEARS_RE.search(text)
+    if match:
+        groups = [g for g in match.groups() if g]
+        if len(groups) == 2:  # "N-M years" band
+            years = max(int(groups[0]), int(groups[1]))
+        else:
+            raw = groups[0]
+            years = int(raw) if raw.isdigit() else _WORD_YEARS.get(raw.casefold(), 0)
+        if years >= _MAX_DAYS_SENIOR:
+            return "senior"
+        if years >= 3:
+            return "mid_level"
+        return "junior"
+    return None
+
+
+# --- posted date --------------------------------------------------------------
+
+
+def days_since_posted(posted_at: str | None) -> int | None:
+    """Days between the posting date and today, or None when unparseable.
+
+    Accepts ``YYYY-MM-DD`` date strings and full ISO datetimes.
+    """
+    if not posted_at:
+        return None
+    value = str(posted_at).strip()
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone().replace(tzinfo=None)
+    return (datetime.now() - parsed).days
+
+
+def is_posted_within(posted_at: str | None, days: int) -> bool:
+    """True when the posting date is at most *days* old (missing dates fail)."""
+    age = days_since_posted(posted_at)
+    return age is not None and age <= days
+
+
+# --- target-role pre-filter (task 08) ----------------------------------------
+
+
+def matches_target_role(job: dict[str, Any], target_roles: Iterable[dict[str, Any]]) -> bool:
+    """True when a posting plausibly fits one of the profile's confirmed roles.
+
+    A job matches when its title shares a meaningful word (len > 3) with a
+    target-role title, or when one of the posting's derived industry labels
+    overlaps a role's industries. Roles come from the profile's
+    ``target_roles`` (task 08): dicts with ``title`` and ``industries``.
+    """
+    job_tokens = {
+        token.strip(".,()/&").casefold()
+        for token in re.split(r"[\s\-]+", job.get("title") or "")
+        if len(token.strip(".,()/&")) > 3
+    }
+    job_industries = {label.casefold() for label in derive_industries(job.get("title") or "", job.get("description") or "")}
+    for role in target_roles:
+        role_title = str(role.get("title") or "").strip()
+        role_tokens = {
+            token.strip(".,()/&").casefold()
+            for token in re.split(r"[\s\-]+", role_title)
+            if len(token.strip(".,()/&")) > 3
+        }
+        if job_tokens & role_tokens:
+            return True
+        role_industries = [str(item).strip().casefold() for item in (role.get("industries") or [])]
+        if any(
+            label in role_industries or any(role in label or label in role for role in role_industries)
+            for label in job_industries
+        ):
+            return True
+    return False
 
 
 def derive_job_type(text: str) -> str:
@@ -99,12 +231,15 @@ def derive_degrees(title: str, description: str) -> list[str]:
 
 
 def annotate_job(job: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy of *job* with derived ``job_type``, ``industries``, ``degrees``."""
+    """Return a copy of *job* with derived job_type/industries/degrees/experience."""
     annotated = dict(job)
-    text = f"{job.get('title') or ''} {job.get('description') or ''}"
+    title = job.get("title") or ""
+    description = job.get("description") or ""
+    text = f"{title} {description}"
     annotated["job_type"] = derive_job_type(text)
-    annotated["industries"] = derive_industries(job.get("title") or "", job.get("description") or "")
-    annotated["degrees"] = derive_degrees(job.get("title") or "", job.get("description") or "")
+    annotated["industries"] = derive_industries(title, description)
+    annotated["degrees"] = derive_degrees(title, description)
+    annotated["experience_level"] = derive_experience_level(title, description)
     return annotated
 
 
@@ -151,7 +286,10 @@ def apply_filters(
     employers: Iterable[str] | None = None,
     industries: Iterable[str] | None = None,
     degrees: Iterable[str] | None = None,
+    experience_levels: Iterable[str] | None = None,
+    posted_within_days: int | None = None,
     connected_companies: Iterable[str] | None = None,
+    target_roles: Iterable[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Return the jobs matching every constraint (AND).
 
@@ -160,8 +298,13 @@ def apply_filters(
     description (case-insensitive). ``pay_min``/``pay_max`` filter on salary
     overlap and hide postings that list no salary. ``arrangements`` accepts
     ``'remote'`` and/or ``'onsite'`` (a posting is onsite when not remote).
-    ``connected_companies`` keeps only jobs at those companies (the page
-    passes None until networking data exists).
+    ``experience_levels`` keeps postings whose derived level is in the set
+    (postings with no level signal are hidden once active, like pay).
+    ``posted_within_days`` keeps postings at most that many days old
+    (unparseable dates hidden once active). ``connected_companies`` keeps
+    only jobs at those companies (the page passes None until networking
+    data exists). ``target_roles`` pre-filters postings to the profile's
+    confirmed target roles (task 08).
     """
     tokens = [token.casefold() for token in (query or "").split()]
     locations = list(locations) if locations else []
@@ -170,10 +313,14 @@ def apply_filters(
     employers = list(employers) if employers else []
     industries = list(industries) if industries else []
     degrees = list(degrees) if degrees else []
+    experience_levels = list(experience_levels) if experience_levels else []
     connected = list(connected_companies) if connected_companies else []
+    roles = list(target_roles) if target_roles else []
 
     results: list[dict[str, Any]] = []
     for job in jobs:
+        if roles and not matches_target_role(job, roles):
+            continue
         annotated = annotate_job(job)
         if tokens:
             haystack = " ".join(
@@ -196,6 +343,13 @@ def apply_filters(
         if industries and not any(label in industries for label in annotated["industries"]):
             continue
         if degrees and not any(label in degrees for label in annotated["degrees"]):
+            continue
+        if experience_levels and annotated["experience_level"] not in experience_levels:
+            continue
+        if (
+            posted_within_days is not None
+            and not is_posted_within(job.get("posted_at"), posted_within_days)
+        ):
             continue
         pay_min = pay_min if pay_min is not None else None
         if pay_min is not None or pay_max is not None:
