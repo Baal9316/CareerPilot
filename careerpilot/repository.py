@@ -355,3 +355,88 @@ def list_resumes(conn: sqlite3.Connection, *, profile_id: int) -> list[dict]:
         "SELECT * FROM resumes WHERE profile_id = ? ORDER BY id DESC", (profile_id,)
     ).fetchall()
     return [dict(row) for row in rows]
+
+
+def get_latest_resume(conn: sqlite3.Connection, *, profile_id: int) -> dict | None:
+    """Return a profile's most recent resume upload, or None."""
+    row = conn.execute(
+        "SELECT * FROM resumes WHERE profile_id = ? ORDER BY id DESC LIMIT 1", (profile_id,)
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+# --- matches ----------------------------------------------------------------
+
+
+def _match_row(row: sqlite3.Row | None) -> dict | None:
+    """Turn a matches row into a dict with the skill lists decoded."""
+    if row is None:
+        return None
+    data = dict(row)
+    data["matched_skills"] = json.loads(data.pop("matched_skills_json")) if data.get("matched_skills_json") else []
+    data["missing_skills"] = json.loads(data.pop("missing_skills_json")) if data.get("missing_skills_json") else []
+    return data
+
+
+def create_or_update_match(
+    conn: sqlite3.Connection,
+    *,
+    resume_id: int,
+    job_id: int,
+    score: int,
+    matched_skills: list[str],
+    missing_skills: list[str],
+    explanation: str,
+    model: str | None,
+) -> int:
+    """Store a match verdict, refreshing it when the pair already has one.
+
+    Returns the match id, which stays stable across refreshes. ``score`` must
+    be an integer 0..100 (the matches CHECK enforces it at the DB level too).
+    """
+    if not isinstance(score, int) or not 0 <= score <= 100:
+        raise ValueError(f"score must be an integer in 0..100, got {score!r}")
+    conn.execute(
+        "INSERT INTO matches (resume_id, job_id, score, matched_skills_json, "
+        "missing_skills_json, explanation, model) VALUES (?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (resume_id, job_id) DO UPDATE SET "
+        "score = excluded.score, matched_skills_json = excluded.matched_skills_json, "
+        "missing_skills_json = excluded.missing_skills_json, "
+        "explanation = excluded.explanation, model = excluded.model",
+        (
+            resume_id,
+            job_id,
+            score,
+            json.dumps(matched_skills),
+            json.dumps(missing_skills),
+            explanation,
+            model,
+        ),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT id FROM matches WHERE resume_id = ? AND job_id = ?", (resume_id, job_id)
+    ).fetchone()
+    return int(row["id"])
+
+
+def get_match(conn: sqlite3.Connection, *, resume_id: int, job_id: int) -> dict | None:
+    """Return one match, or None when the pair has not been scored."""
+    row = conn.execute(
+        "SELECT * FROM matches WHERE resume_id = ? AND job_id = ?", (resume_id, job_id)
+    ).fetchone()
+    return _match_row(row)
+
+
+def list_matches(conn: sqlite3.Connection, *, profile_id: int) -> list[dict]:
+    """Return a profile's match verdicts with job details, best score first."""
+    rows = conn.execute(
+        "SELECT m.*, j.title AS job_title, j.company AS job_company "
+        "FROM matches m "
+        "JOIN resumes r ON r.id = m.resume_id "
+        "JOIN jobs j ON j.id = m.job_id "
+        "WHERE r.profile_id = ? "
+        "ORDER BY m.score DESC, m.id DESC",
+        (profile_id,),
+    ).fetchall()
+    return [row for row in (_match_row(row) for row in rows) if row is not None]
