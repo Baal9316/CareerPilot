@@ -48,8 +48,9 @@ _WORD_RE = re.compile(r"[a-z0-9][a-z0-9+#.\-]{1,}")
 #: Words too common to say anything about a match in the deterministic path.
 _STOPWORDS = frozenset({
     "the", "and", "for", "with", "you", "will", "work", "job", "role", "team",
-    "experience", "skills", "requirements", "required", "years", "using", "etc",
-    "able", "ability", "strong", "good", "plus", "including", "include",
+    "experience", "skills", "requirements", "required", "requires", "require",
+    "years", "using", "etc", "able", "ability", "strong", "good", "plus",
+    "including", "include",
 })
 
 
@@ -116,8 +117,17 @@ def build_match_messages(
 
 
 def _significant_tokens(text: str) -> set[str]:
-    """Lowercased, stopword-filtered tokens used by the deterministic path."""
-    return {token for token in _WORD_RE.findall(text.lower()) if token not in _STOPWORDS}
+    """Lowercased, stopword-filtered tokens used by the deterministic path.
+
+    Trailing punctuation (e.g. the period in ``"PostgreSQL."``) is stripped so
+    equivalent words normalize to the same token.
+    """
+    tokens: set[str] = set()
+    for token in _WORD_RE.findall(text.lower()):
+        token = token.rstrip(".,;:!?")
+        if token and token not in _STOPWORDS:
+            tokens.add(token)
+    return tokens
 
 
 def deterministic_match(resume_text: str, job_text: str) -> MatchResult:
@@ -187,8 +197,13 @@ def match_resume_to_job(
     """Score one resume against one job; LLM first, deterministic fallback.
 
     ``llm`` may be None or unconfigured, in which case (or when the LLM call
-    fails) the deterministic keyword estimate is returned.
+    fails) the deterministic keyword estimate is returned. An empty resume or
+    an empty job short-circuits to a 0 score without calling the LLM.
     """
+    if not resume_text.strip():
+        return deterministic_match("", f"{job_title}\n{job_description}")
+    if not (job_title.strip() or job_description.strip()):
+        return deterministic_match(resume_text, "")
     if llm is not None and getattr(llm, "configured", False):
         try:
             verdict = _json_verdict(
@@ -203,6 +218,9 @@ def match_resume_to_job(
                 model=model_label,
                 source="llm",
             )
-        except (LlmError, ValidationError):
-            pass  # fall through to the deterministic estimate
+        except Exception:
+            # Any client failure (network, timeout, auth, validation) falls
+            # back to the deterministic estimate — matching must never crash
+            # the page because the external LLM misbehaved.
+            pass
     return deterministic_match(resume_text, f"{job_title}\n{job_description}")
