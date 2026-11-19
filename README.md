@@ -20,6 +20,12 @@ Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Dr
 - Curated sample postings (default): `data/sample_jobs.json` — 30 varied, realistic roles across levels, locations and remote options. Used whenever no live API is configured.
 - Optional live search: set `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` and `ADZUNA_COUNTRY` in `.env`. The app then queries Adzuna with your confirmed target roles; if the key is missing or the API fails, it falls back to the sample set and shows a notice. Jobs are stored in SQLite without duplicates (`source` + `external_id` are unique).
 
+## Tracker
+- Shows a count per status (saved, applied, interviewing, offer, rejected, withdrawn) and lists your tracked jobs grouped by status, or filtered to one status.
+- On each job you can change the status, set the date you applied, edit notes, and remove it (with a confirmation step). Moving a job to "applied" for the first time fills in today's date unless you enter a different one.
+- A "Referral" badge appears on a job once the networking tracker (task 21) records a referral for it; until then nothing is shown.
+- Jobs get onto the tracker from the Jobs/Matches pages (their "save" buttons are separate tasks).
+
 ## Database
 - Create or upgrade: `python scripts/init_db.py` (path from `DATABASE_PATH`, default `data/careerpilot.db`)
 - Schema, migrations and data-access functions: see `docs/database.md`
