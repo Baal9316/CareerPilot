@@ -231,3 +231,28 @@ def set_draft_contact(draft: dict | None) -> None:
         st.session_state.pop(DRAFT_CONTACT_KEY, None)
     else:
         st.session_state[DRAFT_CONTACT_KEY] = draft
+
+
+# --- task 14: career-chat history --------------------------------------------
+
+
+_CHAT_HISTORY_KEY = "chat_history"
+
+
+def get_chat_history() -> list[dict]:
+    """The messages so far: ``[{"role": "user"|"assistant", "content": str}]``."""
+    return list(st.session_state.get(_CHAT_HISTORY_KEY) or ())
+
+
+def add_chat_message(role: str, content: str) -> None:
+    """Append one message to the chat history."""
+    if role not in ("user", "assistant"):
+        raise ValueError(f"Unknown chat role {role!r}; expected 'user' or 'assistant'")
+    st.session_state.setdefault(_CHAT_HISTORY_KEY, []).append(
+        {"role": role, "content": content}
+    )
+
+
+def clear_chat() -> None:
+    """Drop the whole conversation (the 'Clear chat' button)."""
+    st.session_state.pop(_CHAT_HISTORY_KEY, None)
