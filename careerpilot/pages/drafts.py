@@ -4,20 +4,32 @@ T12 lives in the "Cover letter" tab: pick one of your saved jobs, choose a
 tone (formal/warm) and length (short/standard), and generate a letter
 grounded ONLY in your confirmed extracted profile and the posting. The
 letter appears in an editor, saves to SQLite linked to the job, and can be
-downloaded as .txt or .docx. The "Resume suggestions" tab is reserved for
-task 13 (Ethan's branch) and shows a placeholder until it merges.
+downloaded as .txt or .docx.
+
+T13 lives in the "Resume suggestions" tab: pick one of your saved jobs and
+generate bullet rewrites that use the posting's language, reordering advice,
+and keywords the resume already supports — with a deterministic factuality
+check that flags any number, employer or tool the resume text does not
+contain. Anything the profile genuinely lacks is listed separately as a
+"Gap — add only if true for you".
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 import streamlit as st
 
-from careerpilot import cover_letters, repository, state
+from careerpilot import cover_letters, repository, suggestions, state
 from careerpilot.config import load_settings
-from careerpilot.db import get_connection
+from careerpilot.db import get_connection, init_db
 from careerpilot.llm import LlmError, from_settings
+from careerpilot.suggestions import (
+    ImprovementSet,
+    SuggestionsError,
+    check_suggestion_factuality,
+)
 
 TITLE = "Drafts"
 DESCRIPTION = "Generate tailored cover letters and resume improvement suggestions."
@@ -145,12 +157,129 @@ def _cover_letter_tab(conn: sqlite3.Connection, profile_id: int) -> None:
         st.write(" • ".join(items))
 
 
-def _resume_suggestions_tab() -> None:
-    """Placeholder for task 13 (Ethan's open PR); replaced when it merges."""
-    st.info(
-        "Resume improvement suggestions land with task 13 (Ethan's PR) — "
-        "this tab lights up once it merges."
+# --- T13: resume improvement suggestions -------------------------------------
+
+
+def _render_improvements(profile: dict, result: ImprovementSet) -> None:
+    """Render one improvement set + run the factuality check on rewrites."""
+    if result.summary:
+        st.write(result.summary)
+    if result.bullet_rewrites:
+        st.subheader("Bullet rewrites (using the job's language)")
+        for rewrite in result.bullet_rewrites:
+            col_original, col_rewritten = st.columns(2)
+            with col_original:
+                st.markdown("**Original**")
+                st.write(rewrite.original)
+            with col_rewritten:
+                st.markdown("**Suggested rewrite**")
+                st.write(rewrite.rewritten)
+                if rewrite.note:
+                    st.caption(rewrite.note)
+            for flag in check_suggestion_factuality(
+                rewrite.rewritten, profile.get("raw_resume_text") or "", profile.get("extracted")
+            ):
+                st.warning(f"Factuality flag — {flag}")
+    if result.stated_keywords:
+        st.subheader("Keywords you already support (consider stating them)")
+        st.pills(
+            "Stated keywords",
+            options=result.stated_keywords,
+            selection_mode="multi",
+            disabled=True,
+            key="kw_pills",
+        )
+    if result.reordering_advice:
+        st.subheader("Reordering advice")
+        for advice in result.reordering_advice:
+            st.markdown(f"- {advice}")
+    if result.gaps:
+        st.subheader("Gaps — add only if true for you")
+        for gap in result.gaps:
+            st.markdown(f"- {gap}")
+        st.caption(
+            "Gaps are suggestions for things the profile does not currently "
+            "claim — they are not resume facts and are excluded from the "
+            "factuality check by design."
+        )
+
+
+def _latest_saved(conn: sqlite3.Connection, profile_id: int, job_id: int) -> ImprovementSet | None:
+    """The most recently stored suggestion set for this job, or None."""
+    doc = repository.get_latest_generated_document(
+        conn, profile_id=profile_id, job_id=job_id, kind="resume_suggestions"
     )
+    if doc is None:
+        return None
+    try:
+        return ImprovementSet.model_validate(json.loads(doc["content"]))
+    except (TypeError, ValueError):
+        return None
+
+
+def _run_generation(conn: sqlite3.Connection, profile_id: int, job: dict) -> None:
+    """Generate resume suggestions for the chosen saved job and render them."""
+    profile = repository.get_profile(conn, profile_id) or {}
+    resume_text = profile.get("raw_resume_text") or ""
+    if not resume_text.strip():
+        st.error("No resume text on file — upload a resume on the Profile page first.")
+        return
+    try:
+        llm = from_settings()
+        result = suggestions.generate_improvements(
+            llm,
+            resume_text,
+            job.get("title") or "",
+            job.get("description") or "",
+            profile.get("extracted"),
+            model_label=getattr(llm, "model", None),
+        )
+    except (LlmError, SuggestionsError) as exc:
+        st.error(str(exc))
+        return
+    repository.create_generated_document(
+        conn,
+        profile_id=profile_id,
+        job_id=job.get("id"),
+        kind="resume_suggestions",
+        content=json.dumps(result.model_dump(), indent=2),
+        model=result.model,
+    )
+    conn.commit()
+    st.success("Saved to your drafts.")
+    _render_improvements(profile, result)
+
+
+def _resume_suggestions_tab(conn: sqlite3.Connection, profile_id: int) -> None:
+    """Pick a saved job, generate improvements, re-show the latest draft."""
+    applications = repository.list_applications(conn, profile_id=profile_id)
+    if not applications:
+        st.info(
+            "No saved jobs yet — save one on the Jobs or Tracker page, then "
+            "come back to generate resume suggestions for it."
+        )
+        return
+    labels = {
+        app["id"]: f"{app['job_title']} — {app['job_company'] or 'unknown company'} ({app['status']})"
+        for app in applications
+    }
+    chosen = st.selectbox("Saved job", options=list(labels), format_func=lambda app_id: labels[app_id])
+    if chosen is None:
+        return
+    if st.button("Generate resume suggestions", key="generate_suggestions_btn"):
+        job = repository.get_job(conn, chosen)
+        if job is None:
+            st.error("That job is no longer in the database.")
+            return
+        _run_generation(conn, profile_id, job)
+    else:
+        # Re-show the most recent draft for the chosen job so the results
+        # survive reruns (page switches, widget tweaks) without regenerating.
+        saved = _latest_saved(conn, profile_id, chosen)
+        if saved is not None:
+            profile = repository.get_profile(conn, profile_id) or {}
+            st.caption("Showing your most recent suggestions for this job — regenerate to refresh.")
+            _render_improvements(profile, saved)
 
 
 def render() -> None:
@@ -172,4 +301,15 @@ def render() -> None:
         finally:
             conn.close()
     with tab_suggestions:
-        _resume_suggestions_tab()
+        profile_id = state.get_current_profile_id()
+        if profile_id is None:
+            st.info(EMPTY_STATE)
+            return
+        init_db()
+        conn = get_connection()
+        try:
+            _resume_suggestions_tab(conn, profile_id)
+        except sqlite3.OperationalError:
+            st.info("The database is not ready yet — upload a resume on the Profile page first.")
+        finally:
+            conn.close()

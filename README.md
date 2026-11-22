@@ -16,6 +16,12 @@ Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Dr
 - The result appears in an editable form with target roles as confirm/remove/add chips; saving writes it to the `profiles` table (`extracted_json`, `target_roles_json`).
 - Set `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` in `.env` (see `.env.example`) — the LLM is only called when you click the build button.
 
+## Resume suggestions (T13)
+- On the Drafts page, pick a **saved job** and generate resume suggestions: bullet rewrites using the posting's language, reordering advice, and keywords the resume already supports but does not state explicitly.
+- The LLM never adds skills or experience the profile lacks — those are listed separately as **"Gaps — add only if true for you"**.
+- Every rewrite runs through a **deterministic factuality check** that flags any number, employer or tool not found in the resume text (advisory; the user decides).
+- Drafts are stored in the `generated_documents` table (`kind='resume_suggestions'`) with the model that produced them.
+
 ## Job data
 - Curated sample postings (default): `data/sample_jobs.json` — 30 varied, realistic roles across levels, locations and remote options. Used whenever no live API is configured.
 - Optional live search: set `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` and `ADZUNA_COUNTRY` in `.env`. The app then queries Adzuna with your confirmed target roles; if the key is missing or the API fails, it falls back to the sample set and shows a notice. Jobs are stored in SQLite without duplicates (`source` + `external_id` are unique).

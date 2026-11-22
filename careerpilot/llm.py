@@ -15,9 +15,17 @@ from __future__ import annotations
 import json
 from typing import Any, Iterable, Protocol, Sequence
 
+from pydantic import ValidationError
+
 from careerpilot.config import Settings, load_settings
 
-__all__ = ["LlmClient", "LlmError", "from_settings", "chat_messages"]
+__all__ = [
+    "LlmClient",
+    "LlmError",
+    "chat_messages",
+    "from_settings",
+    "validated_json",
+]
 
 
 class LlmError(RuntimeError):
@@ -51,6 +59,11 @@ class LlmClient:
     @property
     def configured(self) -> bool:
         return self._settings.llm_configured
+
+    @property
+    def model(self) -> str:
+        """The configured model name (for recording which model generated a draft)."""
+        return self._settings.llm_model
 
     def complete_json(
         self, messages: Sequence[dict[str, str]], *, max_tokens: int = 4096
@@ -109,6 +122,44 @@ def from_settings(settings: Settings | None = None) -> LlmClient:
             "LLM_API_KEY in .env (see .env.example)."
         )
     return client
+
+
+def validated_json(
+    model_type: type[Any],
+    llm: Any,
+    messages: Sequence[dict[str, str]],
+    *,
+    max_tokens: int = 4096,
+) -> Any:
+    """Call *llm* in JSON mode and validate against *model_type*, retrying once.
+
+    On an invalid first response the validation error is fed back to the
+    model as a correction request; if the second attempt also fails, the
+    original :class:`LlmError` / pydantic ``ValidationError`` propagates so
+    callers can wrap it in a task-specific error type. Shared by T08+
+    features so the retry rule stays identical everywhere.
+    """
+    raw: str | None = None
+    first_error: Exception | None = None
+    try:
+        raw = llm.complete_json(messages, max_tokens=max_tokens)
+        return model_type.model_validate_json(raw)
+    except Exception as exc:  # transport failures + pydantic ValidationError
+        first_error = exc
+    retry_messages = list(messages)
+    if raw is not None:
+        retry_messages.append({"role": "assistant", "content": raw})
+    retry_messages.append(
+        {
+            "role": "user",
+            "content": (
+                "Your previous response failed validation with this error: "
+                f"{first_error}\nReturn corrected JSON matching the schema exactly."
+            ),
+        }
+    )
+    raw = llm.complete_json(retry_messages, max_tokens=max_tokens)
+    return model_type.model_validate_json(raw)
 
 
 def normalize_json_text(text: str) -> str:
