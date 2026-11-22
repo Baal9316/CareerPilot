@@ -1,16 +1,310 @@
-"""Jobs page: search and filters."""
+"""Jobs page: search, filters and the results interface (task 09).
+
+Flow: load/refresh postings through ``jobdata`` (Adzuna when configured,
+curated sample set otherwise), pre-filter to the profile's confirmed target
+roles (task 08, toggleable), run the filter set, and render the surviving
+postings as cards. Each card offers a detail view, a "Select this job"
+(session state, feeds Matches) and a "Save job" button that creates an
+application with status ``saved`` through ``repository`` (task 05). Filters
+and results persist in session state so they survive page switches.
+"""
 
 from __future__ import annotations
 
+import sqlite3
+
 import streamlit as st
+
+from careerpilot import db, repository as repo, state
+from careerpilot.job_filters import (
+    DEGREE_LABELS,
+    EXPERIENCE_LABELS,
+    JOB_TYPE_LABELS,
+    POSTED_WINDOWS,
+    annotate_job,
+    apply_filters,
+    days_since_posted,
+    facets,
+    format_pay,
+)
+from careerpilot.jobdata import fetch_and_store_jobs
+from careerpilot.logos import company_logo_url
 
 TITLE = "Jobs"
 DESCRIPTION = "Search and filter job postings."
-EMPTY_STATE = "No jobs to show yet — set your filters and search to find matching postings."
+EMPTY_STATE = "No jobs match those filters — widen the search to see more postings."
+
+_REMOTE_OPTIONS = ("Any", "Remote", "Onsite")
+
+
+def _load_jobs(conn: sqlite3.Connection) -> tuple[list[dict], str, list[dict]]:
+    """Refresh postings and return them plus the source name and target roles."""
+    profile_id = state.get_current_profile_id()
+    profile = repo.get_profile(conn, profile_id) if profile_id is not None else None
+    if profile is None:
+        profile = repo.get_latest_profile(conn)
+    roles = [role for role in (profile or {}).get("target_roles") or [] if role and role.get("title")]
+    result = fetch_and_store_jobs(conn, target_roles=[role["title"] for role in roles] or None)
+    return repo.list_jobs(conn), result.source, roles
+
+
+def _connected_companies(conn: sqlite3.Connection) -> set[str]:
+    """Companies the user already has a contact at (networking data).
+
+    The contacts table does not exist until the networking task lands, so
+    this returns an empty set today — the checkbox stays disabled but the
+    filter engine is already wired to light up when the table appears.
+    """
+    try:
+        rows = conn.execute("SELECT DISTINCT company FROM contacts WHERE company IS NOT NULL")
+        return {str(row["company"]) for row in rows.fetchall()}
+    except sqlite3.OperationalError:
+        return set()
+
+
+def _posted_label(job: dict) -> str:
+    """Human label for when a posting went live."""
+    days = days_since_posted(job.get("posted_at"))
+    if days is None:
+        return job.get("posted_at") or "Date not listed"
+    if days == 0:
+        return "Posted today"
+    if days == 1:
+        return "Posted yesterday"
+    return f"Posted {days} days ago"
+
+
+def _render_results(
+    conn: sqlite3.Connection,
+    profile_id: int | None,
+    saved_ids: set[int],
+    jobs: list[dict],
+) -> None:
+    """Render the filtered postings as cards with detail + save/select actions."""
+    st.subheader(f"{len(jobs)} job{'s' if len(jobs) != 1 else ''} match your filters")
+    for job in jobs:
+        annotated = annotate_job(job)
+        is_saved = job["id"] in saved_ids
+        with st.container(border=True):
+            col_logo, col_title, col_actions = st.columns([0.55, 3.0, 1.2], vertical_alignment="center")
+            with col_logo:
+                st.image(company_logo_url(job), width=40)
+            with col_title:
+                st.markdown(f"**{job['title']}**")
+                st.caption(job.get("company") or "—")
+            with col_actions:
+                if st.button("✓ Saved" if is_saved else "Save job", key=f"save_{job['id']}", disabled=is_saved):
+                    if profile_id is None:
+                        st.toast("Create your profile first (Profile page) before saving jobs.")
+                    else:
+                        try:
+                            repo.create_application(
+                                conn, profile_id=profile_id, job_id=job["id"], status="saved"
+                            )
+                            saved_ids.add(job["id"])
+                            st.toast(f"Saved “{job['title']}” — track it on the Tracker page.")
+                        except sqlite3.IntegrityError:
+                            st.toast("Already saved — it's on your Tracker.")
+                st.button(
+                    "Select this job",
+                    key=f"select_{job['id']}",
+                    help="Sets the job for the Matches page.",
+                )
+            description = job.get("description") or ""
+            if description:
+                snippet = description if len(description) <= 180 else f"{description[:180].rstrip()}…"
+                st.markdown(snippet)
+            else:
+                st.caption("No description provided.")
+            badges = [JOB_TYPE_LABELS.get(annotated["job_type"], "Full-time")]
+            badges.append("Remote" if job.get("remote") else "Onsite")
+            badges.append(format_pay(job))
+            if annotated["experience_level"]:
+                level = annotated["experience_level"]
+                badges.append(EXPERIENCE_LABELS[level] if level in EXPERIENCE_LABELS else level)
+            badges.extend(annotated["industries"])
+            badges.extend(DEGREE_LABELS[d] if d in DEGREE_LABELS else d for d in annotated["degrees"])
+            st.caption(" · ".join(badges))
+            st.caption(f"📍 {job.get('location') or 'Location not listed'} · 🗓 {_posted_label(job)}")
+            with st.expander("Full description & details"):
+                st.write(job.get("description") or "No description provided.")
+                if job.get("url"):
+                    st.link_button("Open original posting ↗", job["url"])
 
 
 def render() -> None:
-    """Render the Jobs page placeholder."""
+    """Render the Jobs page: filters, search, then results."""
     st.title(TITLE)
     st.caption(DESCRIPTION)
-    st.info(EMPTY_STATE)
+
+    db.init_db()
+    conn = db.get_connection()
+    try:
+        jobs, source, target_roles = _load_jobs(conn)
+        profile_id = state.get_current_profile_id()
+        if profile_id is None:
+            latest = repo.get_latest_profile(conn)
+            profile_id = latest["id"] if latest else None
+        saved_ids = (
+            {app["job_id"] for app in repo.list_applications(conn, profile_id=profile_id)}
+            if profile_id is not None
+            else set()
+        )
+    except Exception as exc:  # noqa: BLE001 — surface any data-layer failure to the user
+        conn.close()
+        st.error(f"Could not load job data: {exc}")
+        return
+
+    if source == "sample":
+        st.info(
+            "ℹ️ Showing **curated sample postings** (fictional companies). "
+            "Live jobs from real companies with real postings will appear here "
+            "once the Adzuna API key is configured."
+        )
+    else:
+        st.caption("Live job postings via the Adzuna API.")
+
+    facets_data = facets(jobs)
+    connected = _connected_companies(conn)
+    prior, _ = state.get_search_results()
+    prior = prior or {}
+
+    with st.form("job_search"):
+        query = st.text_input(
+            "Search", placeholder="Title, company or keyword…", value=prior.get("query") or ""
+        )
+        col_a, col_b = st.columns(2)
+        with col_a:
+            locations = st.multiselect(
+                "Location",
+                options=facets_data["locations"],
+                default=prior.get("locations") or [],
+            )
+            employers = st.multiselect(
+                "Employer", options=facets_data["employers"], default=prior.get("employers") or []
+            )
+            job_types = st.multiselect(
+                "Job type",
+                options=list(JOB_TYPE_LABELS),
+                format_func=JOB_TYPE_LABELS.get,
+                default=prior.get("job_types") or [],
+            )
+        with col_b:
+            industries = st.multiselect(
+                "Job function / industry",
+                options=facets_data["industries"],
+                default=prior.get("industries") or [],
+            )
+            degrees = st.multiselect(
+                "Degree level (from posting text)",
+                options=list(DEGREE_LABELS),
+                format_func=DEGREE_LABELS.get,
+                default=prior.get("degrees") or [],
+            )
+            experience_levels = st.multiselect(
+                "Experience level",
+                options=list(EXPERIENCE_LABELS),
+                format_func=EXPERIENCE_LABELS.get,
+                default=prior.get("experience_levels") or [],
+            )
+        prior_arrangement = prior.get("arrangements")
+        arrangement_index = 0 if not prior_arrangement else (1 if "remote" in prior_arrangement else 2)
+        arrangements = st.radio(
+            "Onsite / remote",
+            options=_REMOTE_OPTIONS,
+            horizontal=True,
+            index=arrangement_index,
+        )
+        pay_range = facets_data["pay_range"]
+        if pay_range is None:
+            st.caption("No salary data in this dataset — the pay filter is disabled.")
+            pay_min, pay_max = None, None
+        else:
+            low = int(pay_range[0] / 10000) * 10000
+            high = (int(pay_range[1] / 10000) + 1) * 10000
+            default_low = max(prior.get("pay_min") or low, low)
+            default_high = min(prior.get("pay_max") or high, high)
+            if default_high < default_low:
+                default_low, default_high = low, high
+            pay_min, pay_max = st.slider(
+                "Pay range (annual)",
+                min_value=low,
+                max_value=high,
+                value=(default_low, default_high),
+                step=10000,
+            )
+            if pay_min <= low and pay_max >= high:
+                pay_min, pay_max = None, None
+        posted_labels = [label for label, _days in POSTED_WINDOWS]
+        prior_posted = prior.get("posted_within_days")
+        posted_index = 0 if prior_posted is None else (1 if prior_posted == 7 else 2)
+        posted_choice = st.selectbox("Posted", options=posted_labels, index=posted_index)
+        posted_within_days = dict(POSTED_WINDOWS)[posted_choice]
+        only_target_roles = st.checkbox(
+            "Only my confirmed target roles",
+            value=prior.get("target_roles_on", bool(target_roles)),
+            disabled=not target_roles,
+            help=(
+                "Pre-filters postings to the roles confirmed on the Profile page."
+                if target_roles
+                else "Confirm target roles on the Profile page to pre-filter jobs."
+            ),
+        )
+        only_connected = st.checkbox(
+            "Only companies where I have a contact",
+            value=bool(prior.get("connected_companies")),
+            disabled=not connected,
+            help="Requires contacts on the Networking page."
+            if not connected
+            else "Show postings from companies in your network.",
+        )
+        submitted = st.form_submit_button("Search jobs")
+
+    if submitted:
+        criteria = {
+            "query": query.strip() or None,
+            "locations": locations,
+            "job_types": job_types,
+            "pay_min": pay_min,
+            "pay_max": pay_max,
+            "arrangements": [arrangements] if arrangements != "Any" else None,
+            "employers": employers,
+            "industries": industries,
+            "degrees": degrees,
+            "experience_levels": experience_levels,
+            "posted_within_days": posted_within_days,
+            "connected_companies": connected if only_connected else None,
+            "target_roles_on": only_target_roles if target_roles else False,
+        }
+        results = apply_filters(
+            jobs,
+            **{key: value for key, value in criteria.items() if key != "target_roles_on"},
+            target_roles=target_roles if criteria["target_roles_on"] else None,
+        )
+        state.set_search_results(criteria, results)
+    else:
+        criteria, results = state.get_search_results()
+        if criteria is None:
+            criteria = {}
+
+    if target_roles:
+        on = criteria.get("target_roles_on", bool(target_roles))
+        st.caption(
+            f"🎯 {f'Pre-filtered to your confirmed target roles: {", ".join(role["title"] for role in target_roles)}' if on else 'Showing all jobs — target-role pre-filter is off.'}"
+        )
+    else:
+        st.caption("ℹ️ No confirmed target roles yet — upload a resume on the Profile page to pre-filter jobs.")
+
+    if results:
+        _render_results(conn, profile_id, saved_ids, results)
+    else:
+        st.info(EMPTY_STATE)
+
+    # Rendered after the results so the click handler's set_selected_job has run.
+    selected = state.get_selected_job()
+    if selected:
+        st.info(
+            f"📌 Selected: **{selected.get('title')}** at {selected.get('company') or '—'} — "
+            "open the Matches page to see how it scores against your profile."
+        )
+    conn.close()
