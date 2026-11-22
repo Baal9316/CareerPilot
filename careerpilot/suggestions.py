@@ -23,7 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from careerpilot.llm import LlmError, chat_messages, validated_json
+from careerpilot.llm import chat_messages, validated_json
 
 __all__ = [
     "SuggestionsError",
@@ -214,7 +214,7 @@ def generate_improvements(
     messages = build_suggestion_messages(resume_text, job_title, job_description, profile)
     try:
         result = validated_json(ImprovementSet, llm, messages)
-    except (LlmError, Exception) as exc:
+    except Exception as exc:
         raise SuggestionsError(
             f"The LLM could not produce valid suggestions after one retry: {exc}"
         ) from exc

@@ -107,6 +107,32 @@ def test_generate_suggestions_full_flow(monkeypatch, tmp_path):
     assert docs[0]["model"] is not None
 
 
+def test_generated_suggestions_survive_rerun(monkeypatch, tmp_path):
+    """After generating, a plain rerun re-shows the stored draft instead of
+    losing it (regression: results used to vanish on the next interaction)."""
+    db_path = tmp_path / "test.db"
+    _seed(db_path)
+    monkeypatch.setenv("DATABASE_PATH", str(db_path))
+    fake = FakeLlm(GOOD_SET, GOOD_SET)  # generation happens only on the click run
+    monkeypatch.setattr(drafts_page, "from_settings", lambda: fake)
+
+    at = AppTest.from_file(_probe_path(tmp_path), default_timeout=30)
+    at.session_state["current_profile_id"] = 1
+    at.run()
+    at.button(key="generate_suggestions_btn").click().run()
+    assert not at.exception, at.exception
+    text = " ".join(str(getattr(el, "value", "")) for el in at.main)
+    assert "Bullet rewrites" in text
+
+    # Rerun WITHOUT clicking the button: the stored draft must reappear.
+    at.run()
+    assert not at.exception, at.exception
+    text = " ".join(str(getattr(el, "value", "")) for el in at.main)
+    assert "Bullet rewrites" in text
+    assert "Showing your most recent suggestions" in text
+    assert len(fake.calls) == 1  # no second LLM call on the plain rerun
+
+
 def test_generate_without_llm_config_shows_clean_error(monkeypatch, tmp_path):
     db_path = tmp_path / "test.db"
     _seed(db_path)

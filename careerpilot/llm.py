@@ -13,9 +13,7 @@ The client is duck-typed for tests: features accept any object exposing
 from __future__ import annotations
 
 import json
-from typing import Any, Iterable, Protocol, Sequence
-
-from pydantic import ValidationError
+from typing import Any, Protocol, Sequence
 
 from careerpilot.config import Settings, load_settings
 
