@@ -289,9 +289,11 @@ def render() -> None:
 
     if target_roles:
         on = criteria.get("target_roles_on", bool(target_roles))
-        st.caption(
-            f"🎯 {f'Pre-filtered to your confirmed target roles: {", ".join(role["title"] for role in target_roles)}' if on else 'Showing all jobs — target-role pre-filter is off.'}"
-        )
+        if on:
+            roles_text = ", ".join(role["title"] for role in target_roles)
+            st.caption(f"🎯 Pre-filtered to your confirmed target roles: {roles_text}")
+        else:
+            st.caption("Showing all jobs — target-role pre-filter is off.")
     else:
         st.caption("ℹ️ No confirmed target roles yet — upload a resume on the Profile page to pre-filter jobs.")
 
