@@ -71,31 +71,44 @@ def _load_profile(conn: sqlite3.Connection, profile_id: int | None) -> dict | No
 
 
 def _load_contacts(conn: sqlite3.Connection) -> list[dict]:
-    """Contacts with their latest meeting summary — [] when tables are absent.
+    """Contacts with their latest meeting summary — [] when no table/columns.
 
-    Uses the column vocabulary from the assignment spec (name, title,
-    company, referral_status, next_step; meetings with contact_id, date,
-    summary). The networking task will land these tables; until then every
-    read is wrapped so an OperationalError degrades to no contacts.
+    Works with whichever contacts schema is deployed: the networking task's
+    v3 table (name/current_title/company/…) and, once task 21 lands, the
+    referral-status/next-step fields and the meetings table. Column names
+    are discovered via PRAGMA so an absent column degrades to its absence
+    instead of crashing the page.
     """
     try:
+        columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(contacts)")}
+    except sqlite3.OperationalError:
+        return []
+    if "id" not in columns or "name" not in columns:
+        return []
+    title_col = "current_title" if "current_title" in columns else ("title" if "title" in columns else "''")
+    referral = "referral_status" if "referral_status" in columns else "NULL AS referral_status"
+    next_step = "next_step" if "next_step" in columns else "NULL AS next_step"
+    try:
         rows = conn.execute(
-            "SELECT id, name, title, company, referral_status, next_step "
+            f"SELECT id, name, {title_col} AS title, company, {referral}, {next_step} "
             "FROM contacts ORDER BY id"
         ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    latest_summaries: dict[int, str] = {}
+    try:
         meeting_rows = conn.execute(
             "SELECT contact_id, date, summary FROM meetings "
             "WHERE summary IS NOT NULL AND summary != '' "
             "ORDER BY contact_id, date DESC"
         ).fetchall()
     except sqlite3.OperationalError:
-        return []
-    latest_by_contact: dict[int, str] = {}
+        meeting_rows = []
     for meeting in meeting_rows:
-        latest_by_contact.setdefault(meeting["contact_id"], str(meeting["summary"]))
+        latest_summaries.setdefault(meeting["contact_id"], str(meeting["summary"]))
     contacts = []
     for row in rows:
-        summary = latest_by_contact.get(row["id"]) or ""
+        summary = latest_summaries.get(row["id"]) or ""
         contacts.append(
             {
                 "name": row["name"] or "",

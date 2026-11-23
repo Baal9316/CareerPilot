@@ -10,7 +10,12 @@ RAW_NOTES = "Raw private notes that must never appear in context."
 
 
 def _make_db(tmp_path) -> tuple[sqlite3.Connection, int]:
-    """A database with one profile, three saved jobs and two contacts."""
+    """A database with one profile, three saved jobs and two contacts.
+
+    Uses the real schema: ``db.init_db`` builds the v3 contacts table, the
+    test adds the meetings table plus referral/next-step columns (task-21
+    fields) so the full context path can be exercised.
+    """
     path = str(tmp_path / "chat.db")
     db.init_db(path)
     conn = db.get_connection(path)
@@ -33,23 +38,22 @@ def _make_db(tmp_path) -> tuple[sqlite3.Connection, int]:
         )
         repo.create_application(conn, profile_id=profile_id, job_id=job_id, status=status)
     conn.execute(
-        "CREATE TABLE contacts ("
-        " id INTEGER PRIMARY KEY, name TEXT, title TEXT, company TEXT,"
-        " referral_status TEXT, next_step TEXT, raw_notes TEXT)"
-    )
-    conn.execute(
-        "CREATE TABLE meetings ("
+        "CREATE TABLE IF NOT EXISTS meetings ("
         " id INTEGER PRIMARY KEY, contact_id INTEGER, date TEXT,"
         " summary TEXT, raw_notes TEXT, outcome TEXT)"
     )
+    for column in ("referral_status", "next_step"):
+        try:
+            conn.execute(f"ALTER TABLE contacts ADD COLUMN {column} TEXT")
+        except sqlite3.OperationalError:
+            pass  # already present in a future schema
     conn.execute(
-        "INSERT INTO contacts (id, name, title, company, referral_status, next_step, raw_notes) "
-        "VALUES (1, 'Jordan Lee', 'Data Lead', 'BluePeak Analytics', 'offered', 'Follow up Thursday', ?)",
-        (RAW_NOTES,),
+        "INSERT INTO contacts (id, name, current_title, company, referral_status, next_step) "
+        "VALUES (1, 'Jordan Lee', 'Data Lead', 'BluePeak Analytics', 'offered', 'Follow up Thursday')"
     )
     conn.execute(
-        "INSERT INTO contacts (id, name, title, company, referral_status, next_step, raw_notes) "
-        "VALUES (2, 'Morgan Chen', 'Recruiter', 'Skyline Health', 'none', '', '')"
+        "INSERT INTO contacts (id, name, current_title, company, referral_status, next_step) "
+        "VALUES (2, 'Morgan Chen', 'Recruiter', 'Skyline Health', 'none', '')"
     )
     conn.execute(
         "INSERT INTO meetings (contact_id, date, summary, raw_notes, outcome) "
@@ -100,13 +104,32 @@ def test_contacts_include_summary_but_never_raw_notes(tmp_path):
 
 
 def test_missing_networking_tables_is_graceful(monkeypatch, tmp_path):
-    """Today's real schema has no contacts table — the bundle must not break."""
+    """A database with no contacts/meetings data must not break the bundle."""
     path = str(tmp_path / "plain.db")
     db.init_db(path)
     conn = db.get_connection(path)
-    bundle = assemble_context(conn)  # no profile, no contacts tables
+    bundle = assemble_context(conn)  # no profile, no contacts rows
     assert not any(part.startswith("Networking") for part in bundle.parts)
     assert bundle.contacts == []
+    conn.close()
+
+
+def test_v3_contacts_without_task21_fields_are_included(tmp_path):
+    """The networking schema (v3) has no referral/meetings columns yet — a
+    contact should still appear, with referral reported as 'none'."""
+    path = str(tmp_path / "v3.db")
+    db.init_db(path)
+    conn = db.get_connection(path)
+    conn.execute(
+        "INSERT INTO contacts (name, current_title, company) "
+        "VALUES ('Taylor Kim', 'Data Scientist', 'Ironwood Robotics')"
+    )
+    conn.commit()
+    bundle = assemble_context(conn)
+    contacts_part = next(part for part in bundle.parts if part.startswith("Networking contacts"))
+    assert "Taylor Kim" in contacts_part
+    assert "Data Scientist" in contacts_part
+    assert "referral: none" in contacts_part
     conn.close()
 
 
@@ -159,4 +182,63 @@ def test_answer_includes_assembled_context_and_question(monkeypatch, tmp_path):
     assert "Profile — " in user and "Sylvie Newman" in user
     assert "How am I doing?" in user
     assert "referral: offered" in user
+    conn.close()
+
+
+# --- conversation memory ------------------------------------------------------
+
+
+def test_answer_includes_recent_history(monkeypatch, tmp_path):
+    """The model sees prior turns as plain Q&A before the current question."""
+    captured = {}
+
+    class FakeLlm:
+        def complete(self, messages, *, max_tokens=4096):
+            captured["messages"] = messages
+            return "Sure."
+
+    import careerpilot.pages.chat as chat_page_mod
+
+    conn, profile_id = _make_db(tmp_path)
+    monkeypatch.setattr(chat_page_mod, "from_settings", lambda: FakeLlm())
+
+    history = [
+        {"role": "user", "content": "How am I doing?"},
+        {"role": "assistant", "content": "You have an interview coming up."},
+    ]
+    chat_page_mod._answer("What should I prepare?", profile_id, history)
+
+    payload = captured["messages"]
+    assert payload[0]["role"] == "system"
+    assert payload[1] == {"role": "user", "content": "How am I doing?"}
+    assert payload[2] == {"role": "assistant", "content": "You have an interview coming up."}
+    assert payload[3]["role"] == "user"
+    assert "What should I prepare?" in payload[3]["content"]
+    assert "CONTEXT" in payload[3]["content"]  # fresh context rides on the new question
+    conn.close()
+
+
+def test_history_is_capped_and_long_turns_truncated(monkeypatch, tmp_path):
+    captured = {}
+
+    class FakeLlm:
+        def complete(self, messages, *, max_tokens=4096):
+            captured["messages"] = messages
+            return "ok"
+
+    import careerpilot.pages.chat as chat_page_mod
+
+    conn, profile_id = _make_db(tmp_path)
+    monkeypatch.setattr(chat_page_mod, "from_settings", lambda: FakeLlm())
+
+    history = [{"role": "user", "content": f"message {index}"} for index in range(20)]
+    history[19]["content"] = "x" * 5000  # an oversized last turn
+    chat_page_mod._answer("New question", profile_id, history)
+
+    payload = captured["messages"]
+    assert len(payload) == 2 + chat_page_mod.MAX_HISTORY_MESSAGES  # system + history + current
+    assert payload[1]["content"] == "message 12"  # oldest turns dropped first
+    assert "message 0" not in [m["content"] for m in payload]
+    assert len(payload[-2]["content"]) <= chat_page_mod.MAX_HISTORY_CONTENT_CHARS + 1
+    assert payload[-1]["content"].endswith("New question")
     conn.close()
