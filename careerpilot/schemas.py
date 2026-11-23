@@ -79,3 +79,14 @@ class TargetRoleSet(BaseModel):
         if not 3 <= len(value) <= 5:
             raise ValueError(f"must contain between 3 and 5 roles, got {len(value)}")
         return value
+
+
+class CoverLetterDraft(BaseModel):
+    """One cover letter plus the resume items it actually used (T12).
+
+    ``used_resume_items`` is the LLM's own account of which profile facts
+    the letter leans on, shown back to the user after generation.
+    """
+
+    letter: str
+    used_resume_items: list[str] = Field(default_factory=list)

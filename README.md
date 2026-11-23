@@ -20,6 +20,10 @@ Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Dr
 - Curated sample postings (default): `data/sample_jobs.json` — 30 varied, realistic roles across levels, locations and remote options. Used whenever no live API is configured.
 - Optional live search: set `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` and `ADZUNA_COUNTRY` in `.env`. The app then queries Adzuna with your confirmed target roles; if the key is missing or the API fails, it falls back to the sample set and shows a notice. Jobs are stored in SQLite without duplicates (`source` + `external_id` are unique).
 
+## Drafts
+- Cover letters: on the Drafts page, pick a saved job, choose tone (formal/warm) and length (short/standard), and generate a letter grounded ONLY in your confirmed profile and that posting. The letter is editable, saves to SQLite linked to the job, and downloads as `.txt` or `.docx`. The "Resume items this letter used" list shows what the letter leaned on.
+- Resume improvement suggestions land with task 13 (same page, second tab).
+
 ## Tracker
 - Shows a count per status (saved, applied, interviewing, offer, rejected, withdrawn) and lists your tracked jobs grouped by status, or filtered to one status.
 - On each job you can change the status, set the date you applied, edit notes, and remove it (with a confirmation step). Moving a job to "applied" for the first time fills in today's date unless you enter a different one.

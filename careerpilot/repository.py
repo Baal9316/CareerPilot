@@ -440,3 +440,74 @@ def list_matches(conn: sqlite3.Connection, *, profile_id: int) -> list[dict]:
         (profile_id,),
     ).fetchall()
     return [row for row in (_match_row(row) for row in rows) if row is not None]
+
+
+# --- generated documents ----------------------------------------------------
+
+
+#: Kinds the generated_documents table CHECK allows.
+GENERATED_DOCUMENT_KINDS = ("cover_letter", "resume_suggestions")
+
+
+def create_generated_document(
+    conn: sqlite3.Connection,
+    *,
+    profile_id: int,
+    job_id: int | None = None,
+    kind: str,
+    content: str,
+    model: str | None = None,
+) -> int:
+    """Store one AI-generated draft and return its id.
+
+    ``kind`` must be ``'cover_letter'`` or ``'resume_suggestions'`` (the
+    table's CHECK constraint); anything else raises ``ValueError``. NOTE:
+    the same helpers are also added by task 13's branch — whoever merges
+    second drops their copy. Drafts are linked to the job that inspired them.
+    """
+    if kind not in GENERATED_DOCUMENT_KINDS:
+        raise ValueError(f"Unknown document kind {kind!r}; expected one of {GENERATED_DOCUMENT_KINDS}")
+    cursor = conn.execute(
+        "INSERT INTO generated_documents (profile_id, job_id, kind, content, model) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (profile_id, job_id, kind, content, model),
+    )
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def list_generated_documents(
+    conn: sqlite3.Connection, *, profile_id: int, kind: str | None = None
+) -> list[dict]:
+    """Return a profile's generated documents, newest first."""
+    sql = "SELECT * FROM generated_documents WHERE profile_id = ?"
+    params: list[Any] = [profile_id]
+    if kind is not None:
+        sql += " AND kind = ?"
+        params.append(kind)
+    sql += " ORDER BY id DESC"
+    return [dict(row) for row in conn.execute(sql, params).fetchall()]
+
+
+def get_latest_generated_document(
+    conn: sqlite3.Connection, *, profile_id: int, job_id: int, kind: str
+) -> dict | None:
+    """Return the newest draft for one (profile, job, kind), or None."""
+    row = conn.execute(
+        "SELECT * FROM generated_documents "
+        "WHERE profile_id = ? AND job_id = ? AND kind = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (profile_id, job_id, kind),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def update_generated_document_content(
+    conn: sqlite3.Connection, document_id: int, content: str
+) -> bool:
+    """Replace a draft's content in place. Returns True when a row was updated."""
+    cursor = conn.execute(
+        "UPDATE generated_documents SET content = ? WHERE id = ?", (content, document_id)
+    )
+    conn.commit()
+    return cursor.rowcount > 0

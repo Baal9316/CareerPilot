@@ -116,6 +116,61 @@ def mark_draft_stale() -> None:
     st.session_state[DRAFT_STALE_KEY] = True
 
 
+# --- T12: cover-letter draft in session -------------------------------------
+
+#: st.session_state keys holding the generated letter's metadata while the
+#: user edits it. The letter text itself lives in the text-area widget state.
+_COVER_LETTER_ITEMS_KEY = "cover_letter_items"
+_COVER_LETTER_DOC_ID_KEY = "cover_letter_document_id"
+_COVER_LETTER_JOB_ID_KEY = "cover_letter_job_id"
+
+
+def get_cover_letter_items() -> list[str]:
+    """Return the resume items the last generated letter said it used."""
+    return st.session_state.get(_COVER_LETTER_ITEMS_KEY, [])
+
+
+def set_cover_letter_items(items: list[str]) -> None:
+    """Remember which resume items the letter used (shown under the letter)."""
+    st.session_state[_COVER_LETTER_ITEMS_KEY] = list(items)
+
+
+def get_cover_letter_document_id() -> int | None:
+    """Return the stored draft row the editor is currently attached to."""
+    return st.session_state.get(_COVER_LETTER_DOC_ID_KEY)
+
+
+def set_cover_letter_document_id(document_id: int | None) -> None:
+    """Remember the draft row so 'Save edited version' can update it."""
+    if document_id is None:
+        st.session_state.pop(_COVER_LETTER_DOC_ID_KEY, None)
+    else:
+        st.session_state[_COVER_LETTER_DOC_ID_KEY] = document_id
+
+
+def get_cover_letter_job_id() -> int | None:
+    """Return the job the editor's letter was written for (None = none yet)."""
+    return st.session_state.get(_COVER_LETTER_JOB_ID_KEY)
+
+
+def set_cover_letter_job_id(job_id: int | None) -> None:
+    """Remember which job the drafted letter belongs to."""
+    if job_id is None:
+        st.session_state.pop(_COVER_LETTER_JOB_ID_KEY, None)
+    else:
+        st.session_state[_COVER_LETTER_JOB_ID_KEY] = job_id
+
+
+def clear_cover_letter() -> None:
+    """Forget the drafted letter (used when the selected job changes)."""
+    for key in (
+        _COVER_LETTER_ITEMS_KEY,
+        _COVER_LETTER_DOC_ID_KEY,
+        _COVER_LETTER_JOB_ID_KEY,
+    ):
+        st.session_state.pop(key, None)
+
+
 # --- Tracker: two-step remove confirmation -------------------------------------
 
 
