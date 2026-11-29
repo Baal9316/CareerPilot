@@ -148,6 +148,32 @@ def test_factuality_ignores_sentence_start_verbs():
     assert flags == []
 
 
+def test_factuality_resume_tool_with_trailing_period_is_known():
+    """Regression (Sylvie's review): a tool ending a resume sentence
+    ('…in Excel.') must still count as resume vocabulary — 'excel.' and
+    'excel' are the same token."""
+    resume = "Jane Doe\n- Built dashboards in Excel.\n"
+    flags = check_suggestion_factuality(
+        "Built dashboards in Excel for finance reporting.",
+        resume,
+        {"skills": [], "experience": []},
+    )
+    assert flags == []
+
+
+def test_factuality_whitelist_is_case_sensitive_consistent():
+    """Regression (Sylvie's review): the sentence-start whitelist was stored
+    capitalized but compared lowercased — a dead whitelist. Common words like
+    'Summary' mid-sentence must not be flagged as employers/tools."""
+    resume = "Jane Doe\nData Analyst\n"
+    flags = check_suggestion_factuality(
+        "Move the Summary section above the experience list and lead with impact.",
+        resume,
+        {"skills": [], "experience": []},
+    )
+    assert flags == []
+
+
 def test_factuality_still_flags_mid_sentence_invented_name():
     """The sentence-start exemption must not hide an invented company."""
     flags = check_suggestion_factuality(

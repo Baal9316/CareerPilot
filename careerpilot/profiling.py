@@ -27,7 +27,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from careerpilot.llm import LlmError, chat_messages
+from careerpilot.llm import LlmError, chat_messages, validated_json
 from careerpilot.schemas import Education, Experience, ProfileExtract, TargetRole, TargetRoleSet
 
 __all__ = [
@@ -112,32 +112,11 @@ def _roles_prompt(profile: ProfileExtract) -> str:
 def _json_model(model_type: type[BaseModel], llm: Any, messages: list[dict], *, max_tokens: int = 4096) -> BaseModel:
     """Call *llm* and validate against *model_type*, retrying once.
 
-    On an invalid first response the error is fed back to the model as a
-    correction request; a second failure raises :class:`ProfileBuildError`.
+    Delegates to :func:`careerpilot.llm.validated_json` (the shared retry
+    helper); a second failure raises :class:`ProfileBuildError`.
     """
-    raw: str | None = None
-    first_error: Exception | None = None
     try:
-        raw = llm.complete_json(messages, max_tokens=max_tokens)
-        return model_type.model_validate_json(raw)
-    except (LlmError, ValidationError) as exc:
-        first_error = exc
-
-    retry_messages = list(messages)
-    if raw is not None:
-        retry_messages.append({"role": "assistant", "content": raw})
-    retry_messages.append(
-        {
-            "role": "user",
-            "content": (
-                "Your previous response failed validation with this error: "
-                f"{first_error}\nReturn corrected JSON matching the schema exactly."
-            ),
-        }
-    )
-    try:
-        raw = llm.complete_json(retry_messages, max_tokens=max_tokens)
-        return model_type.model_validate_json(raw)
+        return validated_json(model_type, llm, messages, max_tokens=max_tokens)
     except (LlmError, ValidationError) as exc:
         raise ProfileBuildError(
             f"The LLM returned an invalid response after one retry: {exc}"

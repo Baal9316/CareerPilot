@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 from typing import Any, Protocol, Sequence
 
+from pydantic import ValidationError
+
 from careerpilot.config import Settings, load_settings
 
 __all__ = [
@@ -131,31 +133,34 @@ def validated_json(
 ) -> Any:
     """Call *llm* in JSON mode and validate against *model_type*, retrying once.
 
-    On an invalid first response the validation error is fed back to the
-    model as a correction request; if the second attempt also fails, the
-    original :class:`LlmError` / pydantic ``ValidationError`` propagates so
-    callers can wrap it in a task-specific error type. Shared by T08+
-    features so the retry rule stays identical everywhere.
+    Retry rules (shared by every feature, pinned by tests):
+    * pydantic ``ValidationError`` or :class:`LlmError` (empty / unparseable
+      output — model-side problems) -> retry once with the error fed back,
+      then propagate if the second attempt fails too.
+    * any other exception (transport, auth, timeout) -> terminal: propagate
+      immediately; a retry prompt cannot fix a network error and the
+      "failed validation" framing would be misleading.
     """
     raw: str | None = None
-    first_error: Exception | None = None
     try:
         raw = llm.complete_json(messages, max_tokens=max_tokens)
         return model_type.model_validate_json(raw)
-    except Exception as exc:  # transport failures + pydantic ValidationError
+    except (LlmError, ValidationError) as exc:
         first_error = exc
     retry_messages = list(messages)
     if raw is not None:
         retry_messages.append({"role": "assistant", "content": raw})
-    retry_messages.append(
-        {
-            "role": "user",
-            "content": (
-                "Your previous response failed validation with this error: "
-                f"{first_error}\nReturn corrected JSON matching the schema exactly."
-            ),
-        }
-    )
+    if isinstance(first_error, ValidationError):
+        hint = (
+            "Your previous response failed validation with this error: "
+            f"{first_error}\nReturn corrected JSON matching the schema exactly."
+        )
+    else:
+        hint = (
+            "Your previous response could not be used "
+            f"({first_error}). Respond with JSON only, matching the schema exactly."
+        )
+    retry_messages.append({"role": "user", "content": hint})
     raw = llm.complete_json(retry_messages, max_tokens=max_tokens)
     return model_type.model_validate_json(raw)
 

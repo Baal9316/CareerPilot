@@ -16,12 +16,12 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, field_validator
 
-from careerpilot.llm import LlmError, chat_messages
+from careerpilot.llm import chat_messages, validated_json
 
 __all__ = [
     "MATCH_SYSTEM_PROMPT",
@@ -155,34 +155,14 @@ def deterministic_match(resume_text: str, job_text: str) -> MatchResult:
 
 
 def _json_verdict(llm: Any, messages: list[dict[str, str]], *, max_tokens: int = 4096) -> MatchOutput:
-    """Call *llm* and validate against MatchOutput, retrying once on failure."""
+    """Call *llm* and validate against MatchOutput, retrying once.
 
-    def _validate(raw: str | None) -> MatchOutput:
-        if raw is None:
-            raise LlmError("LLM returned an empty response.")
-        return MatchOutput.model_validate_json(raw)
-
-    raw: str | None = None
-    try:
-        raw = llm.complete_json(messages, max_tokens=max_tokens)
-        return _validate(raw)
-    except (LlmError, ValidationError) as exc:
-        first_error = exc
-
-    retry_messages = list(messages)
-    if raw is not None:
-        retry_messages.append({"role": "assistant", "content": raw})
-    retry_messages.append(
-        {
-            "role": "user",
-            "content": (
-                "Your previous response failed validation with this error: "
-                f"{first_error}\nReturn corrected JSON matching the schema exactly."
-            ),
-        }
-    )
-    raw = llm.complete_json(retry_messages, max_tokens=max_tokens)
-    return _validate(raw)
+    Delegates to the shared :func:`careerpilot.llm.validated_json` — the
+    same retry rules as profiling/suggestions/contacts: validation errors
+    and LlmError retry once with the error fed back; transport errors are
+    terminal; a second failure propagates so the caller falls back.
+    """
+    return validated_json(MatchOutput, llm, messages, max_tokens=max_tokens)
 
 
 def match_resume_to_job(
