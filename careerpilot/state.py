@@ -193,7 +193,6 @@ def set_pending_removal(application_id: int | None) -> None:
 
 # --- task 09: last job-search run (criteria + results) ----------------------
 
-
 _SEARCH_RESULTS_KEY = "job_search_results"
 
 
@@ -213,3 +212,22 @@ def get_search_results() -> tuple[dict | None, list[dict]]:
 def clear_search_results() -> None:
     """Forget the last search so the page shows its empty state again."""
     st.session_state.pop(_SEARCH_RESULTS_KEY, None)
+
+
+# --- T22: contact draft awaiting review on the Networking page ----------------
+
+
+DRAFT_CONTACT_KEY = "draft_contact"
+
+
+def get_draft_contact() -> dict | None:
+    """Return the extracted, not-yet-saved contact draft, or None."""
+    return st.session_state.get(DRAFT_CONTACT_KEY)
+
+
+def set_draft_contact(draft: dict | None) -> None:
+    """Remember the contact draft for the preview form; None clears it."""
+    if draft is None:
+        st.session_state.pop(DRAFT_CONTACT_KEY, None)
+    else:
+        st.session_state[DRAFT_CONTACT_KEY] = draft

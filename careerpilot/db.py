@@ -7,7 +7,7 @@ from pathlib import Path
 
 from careerpilot.config import load_settings
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -97,9 +97,28 @@ CREATE TABLE IF NOT EXISTS generated_documents (
     model TEXT
 );
 
--- Networking tables (task 21) are added by a future migration. They link to
--- jobs through a nullable job_id REFERENCES jobs(id) ON DELETE SET NULL, so a
--- contact or referral outlives a deleted posting.
+-- Networking tables (tasks 21/22). The contacts table is schema v3 and is
+-- shared with task 21: task 22 writes it (import flow), task 21 extends it
+-- with meetings/outcomes next. past_roles/education are JSON columns
+-- populated by the contact-import extraction.
+
+CREATE TABLE IF NOT EXISTS contacts (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    name TEXT NOT NULL,
+    headline TEXT,
+    current_title TEXT,
+    company TEXT,
+    location TEXT,
+    linkedin_url TEXT,
+    past_roles_json TEXT,
+    education_json TEXT,
+    shared_background_json TEXT,
+    source_text TEXT
+);
+
+CREATE INDEX IF NOT EXISTS ix_contacts_company ON contacts(company);
+CREATE INDEX IF NOT EXISTS ix_contacts_name ON contacts(name);
 
 -- Foreign-key indexes.
 CREATE INDEX IF NOT EXISTS ix_resumes_profile_id ON resumes(profile_id);
@@ -123,6 +142,24 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "ALTER TABLE profiles ADD COLUMN extracted_json TEXT",
         "ALTER TABLE profiles ADD COLUMN target_roles_json TEXT",
         "ALTER TABLE jobs ADD COLUMN remote INTEGER NOT NULL DEFAULT 0 CHECK (remote IN (0, 1))",
+    ),
+    3: (
+        "CREATE TABLE IF NOT EXISTS contacts ("
+        " id INTEGER PRIMARY KEY,"
+        " created_at TEXT DEFAULT CURRENT_TIMESTAMP,"
+        " name TEXT NOT NULL,"
+        " headline TEXT,"
+        " current_title TEXT,"
+        " company TEXT,"
+        " location TEXT,"
+        " linkedin_url TEXT,"
+        " past_roles_json TEXT,"
+        " education_json TEXT,"
+        " shared_background_json TEXT,"
+        " source_text TEXT"
+        ")",
+        "CREATE INDEX IF NOT EXISTS ix_contacts_company ON contacts(company)",
+        "CREATE INDEX IF NOT EXISTS ix_contacts_name ON contacts(name)",
     ),
 }
 
