@@ -56,10 +56,12 @@ _NUMBER_RE = re.compile(r"\b\d+(?:[.,]\d+)?%?")
 _CAP_TOKEN_RE = re.compile(r"([A-Z][A-Za-z0-9+#.\-]{2,})")
 
 #: Common English sentence-start words (verbs, pronouns, determiners) that
-#: are not employer/tool candidates. Keeps the factuality check focused on
-#: proper nouns; it is advisory, not a compliance guarantee.
+#: are not employer/tool candidates, stored LOWERCASED (comparisons are
+#: lowercased). Keeps the factuality check focused on proper nouns; it is
+#: advisory, not a compliance guarantee.
 _SENTENCE_START_WORDS = frozenset(
-    """
+    word.lower()
+    for word in """
     The This That These Those Your You Our My We It They No Yes Also Then
     Next First Second Third Finally Instead Additionally Moreover Notice
     Note Notes Keep Keeps Show Shows Use Uses Used Using Add Adds Added
@@ -78,7 +80,7 @@ _SENTENCE_START_WORDS = frozenset(
     Many Much Overall Over Under Within With Without About Against During
     Through Across Before Between Among Toward Until Per Via Into Upon
     Up Down Out Over Time Year Years Month Months Day Days Week Weeks
-    Job Jobs Role Roles Company Companies Resume Profile Proile Skill
+    Job Jobs Role Roles Company Companies Resume Profile Profile Skill
     Skills Experience Education Section Sections Bullet Bullets Title
     Titles Summary Advice Suggestion Suggestions Gap Gaps Keyword Keywords
     Coverage Claim Claims Claimed Salary Benefits Hiring HR Team Teams
@@ -143,8 +145,12 @@ def build_suggestion_messages(
 
 def _resume_vocabulary(resume_text: str, profile: dict | None) -> set[str]:
     """Case-insensitive tokens the candidate can legitimately claim: every
-    resume token plus the profile's own skills and employers."""
-    tokens = {token.lower() for token in re.findall(r"[A-Za-z][A-Za-z0-9+#.\-]{1,}", resume_text)}
+    resume token (trailing punctuation stripped) plus the profile's own
+    skills and employers."""
+    tokens = {
+        token.rstrip(".,;:!?\"'").lower()
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9+#.\-]{1,}", resume_text)
+    }
     if profile:
         for skill in (profile.get("skills") or []):
             tokens.add(str(skill).lower())
