@@ -254,5 +254,5 @@ def test_upload_upgrades_v1_database(monkeypatch, tmp_path):
         text = conn.execute("SELECT raw_resume_text FROM profiles WHERE id = 1").fetchone()[0]
     finally:
         conn.close()
-    assert version == 2
+    assert version == 3
     assert "Hello Work" in text
