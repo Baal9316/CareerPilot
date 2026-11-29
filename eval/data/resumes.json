@@ -1,0 +1,228 @@
+[
+  {
+    "id": "R1",
+    "text": "Jordan Rivera\nDenver, CO | jordan.rivera@example.com\n\nSUMMARY\nData analyst with 3 years of experience turning messy sales data into dashboards and reports.\n\nEXPERIENCE\nData Analyst, Larkspur Retail Group (2022-2025)\n- Wrote SQL queries against a Snowflake warehouse to report weekly sales for 40 stores.\n- Built 12 Tableau dashboards used by regional managers.\n- Automated an Excel reporting pack, saving 6 hours per week.\nReporting Intern, Larkspur Retail Group (2021-2022)\n- Cleaned point-of-sale data in Excel and Python.\n\nEDUCATION\nB.S. Business Analytics, Mesa Valley University (2021)\n\nSKILLS\nSQL, Tableau, Excel, Python, Snowflake, data cleaning, stakeholder communication",
+    "profile": {
+      "name": "Jordan Rivera",
+      "headline": "Data Analyst",
+      "skills": [
+        "SQL",
+        "Tableau",
+        "Excel",
+        "Python",
+        "Snowflake",
+        "data cleaning",
+        "stakeholder communication"
+      ],
+      "experience": [
+        {
+          "employer": "Larkspur Retail Group",
+          "title": "Data Analyst",
+          "dates": "2022-2025",
+          "highlights": [
+            "Wrote SQL queries against a Snowflake warehouse to report weekly sales for 40 stores",
+            "Built 12 Tableau dashboards used by regional managers",
+            "Automated an Excel reporting pack, saving 6 hours per week"
+          ]
+        },
+        {
+          "employer": "Larkspur Retail Group",
+          "title": "Reporting Intern",
+          "dates": "2021-2022",
+          "highlights": [
+            "Cleaned point-of-sale data in Excel and Python"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "school": "Mesa Valley University",
+          "degree": "B.S. Business Analytics",
+          "year": "2021"
+        }
+      ]
+    }
+  },
+  {
+    "id": "R2",
+    "text": "Alex Chen\nBoulder, CO | alex.chen@example.com\n\nSUMMARY\nMBA candidate and former product owner who ships features users love by pairing user research with engineering.\n\nEXPERIENCE\nProduct Owner, Tandem Fitness Apps (2020-2024)\n- Ran 25 user research interviews to redesign the class-booking flow.\n- Prioritized the backlog with 6 engineers in two-week Scrum sprints.\n- Wrote product requirements for a referral feature that lifted sign-ups 18%.\nCustomer Success Specialist, Tandem Fitness Apps (2018-2020)\n- Turned support tickets into feature requests for the product team.\n\nEDUCATION\nMBA candidate, Front Range Business School (2026)\nB.A. Psychology, Mesa Valley University (2018)\n\nSKILLS\nUser research, product requirements, agile, Scrum, backlog prioritization, usability testing, stakeholder management",
+    "profile": {
+      "name": "Alex Chen",
+      "headline": "MBA candidate and former Product Owner",
+      "skills": [
+        "User research",
+        "product requirements",
+        "agile",
+        "Scrum",
+        "backlog prioritization",
+        "usability testing",
+        "stakeholder management"
+      ],
+      "experience": [
+        {
+          "employer": "Tandem Fitness Apps",
+          "title": "Product Owner",
+          "dates": "2020-2024",
+          "highlights": [
+            "Ran 25 user research interviews to redesign the class-booking flow",
+            "Prioritized the backlog with 6 engineers in two-week Scrum sprints",
+            "Wrote product requirements for a referral feature that lifted sign-ups 18%"
+          ]
+        },
+        {
+          "employer": "Tandem Fitness Apps",
+          "title": "Customer Success Specialist",
+          "dates": "2018-2020",
+          "highlights": [
+            "Turned support tickets into feature requests for the product team"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "school": "Front Range Business School",
+          "degree": "MBA candidate",
+          "year": "2026"
+        },
+        {
+          "school": "Mesa Valley University",
+          "degree": "B.A. Psychology",
+          "year": "2018"
+        }
+      ]
+    }
+  },
+  {
+    "id": "R3",
+    "text": "Sam Okafor\nDenver, CO | sam.okafor@example.com\n\nSUMMARY\nFinance professional focused on FP&A, budgeting and forecasting.\n\nEXPERIENCE\nFinancial Analyst, Blue Mesa Credit Union (2021-2025)\n- Built three-statement financial models in Excel for 4 business lines.\n- Prepared monthly budget-versus-actual variance reports for leadership.\n- Owned the rolling 12-month forecast and the annual budgeting cycle.\nAccounting Assistant, Blue Mesa Credit Union (2019-2021)\n- Reconciled general ledger accounts each month.\n\nEDUCATION\nB.S. Finance, Mesa Valley University (2019)\n\nSKILLS\nFinancial modeling, forecasting, budgeting, variance analysis, advanced Excel, accounting",
+    "profile": {
+      "name": "Sam Okafor",
+      "headline": "Financial Analyst (FP&A)",
+      "skills": [
+        "Financial modeling",
+        "forecasting",
+        "budgeting",
+        "variance analysis",
+        "advanced Excel",
+        "accounting"
+      ],
+      "experience": [
+        {
+          "employer": "Blue Mesa Credit Union",
+          "title": "Financial Analyst",
+          "dates": "2021-2025",
+          "highlights": [
+            "Built three-statement financial models in Excel for 4 business lines",
+            "Prepared monthly budget-versus-actual variance reports for leadership",
+            "Owned the rolling 12-month forecast and the annual budgeting cycle"
+          ]
+        },
+        {
+          "employer": "Blue Mesa Credit Union",
+          "title": "Accounting Assistant",
+          "dates": "2019-2021",
+          "highlights": [
+            "Reconciled general ledger accounts each month"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "school": "Mesa Valley University",
+          "degree": "B.S. Finance",
+          "year": "2019"
+        }
+      ]
+    }
+  },
+  {
+    "id": "R4",
+    "text": "Taylor Brooks\nFort Collins, CO | taylor.brooks@example.com\n\nSUMMARY\nMarketing analyst who measures what works: campaign analytics, A/B testing and weekly performance reporting, with a background in brand storytelling.\n\nEXPERIENCE\nMarketing Analyst, Trailhead Coffee Roasters (2021-2025)\n- Analyzed Google Analytics data for 8 campaigns across email, paid search and social media.\n- Designed and read A/B tests on email subject lines and landing pages.\n- Built weekly performance reports in Excel and SQL and recommended budget shifts between channels.\n- Grew Instagram engagement 35% in one year.\nSocial Media Intern, Trailhead Coffee Roasters (2020-2021)\n- Drafted posts and tracked engagement in spreadsheets.\n\nEDUCATION\nB.A. Marketing, Mesa Valley University (2020)\n\nSKILLS\nGoogle Analytics, A/B testing, SQL, Excel, campaign reporting, social media marketing, storytelling",
+    "profile": {
+      "name": "Taylor Brooks",
+      "headline": "Marketing Analyst",
+      "skills": [
+        "Google Analytics",
+        "A/B testing",
+        "SQL",
+        "Excel",
+        "campaign reporting",
+        "social media marketing",
+        "storytelling"
+      ],
+      "experience": [
+        {
+          "employer": "Trailhead Coffee Roasters",
+          "title": "Marketing Analyst",
+          "dates": "2021-2025",
+          "highlights": [
+            "Analyzed Google Analytics data for 8 campaigns across email, paid search and social media",
+            "Designed and read A/B tests on email subject lines and landing pages",
+            "Built weekly performance reports in Excel and SQL and recommended budget shifts between channels",
+            "Grew Instagram engagement 35% in one year"
+          ]
+        },
+        {
+          "employer": "Trailhead Coffee Roasters",
+          "title": "Social Media Intern",
+          "dates": "2020-2021",
+          "highlights": [
+            "Drafted posts and tracked engagement in spreadsheets"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "school": "Mesa Valley University",
+          "degree": "B.A. Marketing",
+          "year": "2020"
+        }
+      ]
+    }
+  },
+  {
+    "id": "R5",
+    "text": "Morgan Lee\nAurora, CO | morgan.lee@example.com\n\nSUMMARY\nOperations analyst who keeps warehouses stocked and processes lean.\n\nEXPERIENCE\nInventory Analyst, Granite Peak Distribution (2020-2025)\n- Monitored inventory for 3,000 SKUs in SAP and flagged stock-outs.\n- Built monthly demand forecasts in Excel that cut overstock 15%.\n- Led a Lean process improvement project that shortened picking time by 20 minutes per order batch.\nWarehouse Coordinator, Granite Peak Distribution (2018-2020)\n- Scheduled inbound shipments with 12 suppliers.\n\nEDUCATION\nB.S. Operations Management, Mesa Valley University (2018)\nLean Six Sigma Green Belt\n\nSKILLS\nSAP, inventory management, demand forecasting, Excel, Lean, Six Sigma, process improvement, supplier coordination",
+    "profile": {
+      "name": "Morgan Lee",
+      "headline": "Inventory and Operations Analyst",
+      "skills": [
+        "SAP",
+        "inventory management",
+        "demand forecasting",
+        "Excel",
+        "Lean",
+        "Six Sigma",
+        "process improvement",
+        "supplier coordination"
+      ],
+      "experience": [
+        {
+          "employer": "Granite Peak Distribution",
+          "title": "Inventory Analyst",
+          "dates": "2020-2025",
+          "highlights": [
+            "Monitored inventory for 3,000 SKUs in SAP and flagged stock-outs",
+            "Built monthly demand forecasts in Excel that cut overstock 15%",
+            "Led a Lean process improvement project that shortened picking time by 20 minutes per order batch"
+          ]
+        },
+        {
+          "employer": "Granite Peak Distribution",
+          "title": "Warehouse Coordinator",
+          "dates": "2018-2020",
+          "highlights": [
+            "Scheduled inbound shipments with 12 suppliers"
+          ]
+        }
+      ],
+      "education": [
+        {
+          "school": "Mesa Valley University",
+          "degree": "B.S. Operations Management",
+          "year": "2018"
+        }
+      ]
+    }
+  }
+]

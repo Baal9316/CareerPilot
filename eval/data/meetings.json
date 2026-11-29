@@ -1,0 +1,69 @@
+[
+  {
+    "id": "M1",
+    "user_name": "Jordan Rivera",
+    "contact": {"name": "Dana Whitfield", "title": "Senior Analyst", "company": "Northwind Analytics"},
+    "meeting_date": "2026-11-12",
+    "type": "coffee chat",
+    "notes": "Coffee with Dana Whitfield (Senior Analyst, Northwind Analytics) on Nov 12. She said the analytics team is growing and the Data Analyst opening is still live. She offered to refer me for the Data Analyst role as soon as I send her my updated resume. She suggested I tighten the Tableau section and mention the regional dashboards. I need to send her the resume by Friday and write a thank-you note.",
+    "expected_referral_status": "offered",
+    "expected_action_items": [
+      {"description": "Send updated resume to Dana by Friday", "keywords": ["resume"]},
+      {"description": "Update the Tableau section of the resume", "keywords": ["tableau"]},
+      {"description": "Send a thank-you note", "keywords": ["thank"]}
+    ]
+  },
+  {
+    "id": "M2",
+    "user_name": "Alex Chen",
+    "contact": {"name": "Marcus Bell", "title": "Product Manager", "company": "Brightpath Software"},
+    "meeting_date": "2026-11-14",
+    "type": "informational interview",
+    "notes": "Informational interview with Marcus Bell, Product Manager at Brightpath Software. We talked about how he moved from customer support into product and what an APM's first year looks like. He said there are no product openings on his team right now, so we did not talk about referrals. He recommended I read the book Inspired and connect with his colleague Lena Ortiz, who runs user research.",
+    "expected_referral_status": "none",
+    "expected_action_items": [
+      {"description": "Connect with Lena Ortiz", "keywords": ["lena"]},
+      {"description": "Read the book Inspired", "keywords": ["inspired"]}
+    ]
+  },
+  {
+    "id": "M3",
+    "user_name": "Taylor Brooks",
+    "contact": {"name": "Rosa Delgado", "title": "Recruiter", "company": "Summit Outdoor Co"},
+    "meeting_date": "2026-11-18",
+    "type": "event",
+    "notes": "Met Rosa Delgado, a recruiter at Summit Outdoor Co, at the Denver marketing meetup. We talked through whether an employee referral would help for the Marketing Analyst posting; she said referrals get a faster first look but nothing was agreed yet. She asked me to apply through the website by December 1 and to email her a link to my campaign portfolio.",
+    "expected_referral_status": "discussed",
+    "expected_action_items": [
+      {"description": "Apply to the Marketing Analyst posting by December 1", "keywords": ["apply"]},
+      {"description": "Email Rosa a link to the campaign portfolio", "keywords": ["portfolio"]}
+    ]
+  },
+  {
+    "id": "M4",
+    "user_name": "Sam Okafor",
+    "contact": {"name": "Kevin Park", "title": "FP&A Manager", "company": "Ridgeline Capital"},
+    "meeting_date": "2026-11-20",
+    "type": "call",
+    "notes": "Call with Kevin Park, FP&A Manager at Ridgeline Capital. I asked whether he would be willing to refer me for the Financial Analyst role. He said he would decide after he sees a sample of my modeling work. Next steps: send him a sanitized Excel model sample this week, then follow up in two weeks if I have not heard back.",
+    "expected_referral_status": "requested",
+    "expected_action_items": [
+      {"description": "Send Kevin a sanitized Excel model sample", "keywords": ["model"]},
+      {"description": "Follow up in two weeks", "keywords": ["follow"]}
+    ]
+  },
+  {
+    "id": "M5",
+    "user_name": "Morgan Lee",
+    "contact": {"name": "Aisha Rahman", "title": "Operations Manager", "company": "Front Range Logistics"},
+    "meeting_date": "2026-11-21",
+    "type": "coffee chat",
+    "notes": "Coffee chat with Aisha Rahman, Operations Manager at Front Range Logistics. Good news: she already submitted my referral for the Supply Chain Analyst role through their internal portal yesterday. She said the hiring manager will ask detailed SAP questions. I should send her a thank-you, prepare examples of SAP inventory work, and let her know if the recruiter reaches out.",
+    "expected_referral_status": "submitted",
+    "expected_action_items": [
+      {"description": "Send Aisha a thank-you", "keywords": ["thank"]},
+      {"description": "Prepare SAP inventory examples for the interview", "keywords": ["sap"]},
+      {"description": "Tell Aisha if the recruiter reaches out", "keywords": ["recruiter"]}
+    ]
+  }
+]

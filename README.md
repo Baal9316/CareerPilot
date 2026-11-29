@@ -36,6 +36,11 @@ Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Dr
 - A "Referral" badge appears on a job once the networking tracker (task 21) records a referral for it; until then nothing is shown.
 - Jobs get onto the tracker from the Jobs/Matches pages (their "save" buttons are separate tasks).
 
+## Evaluation (task 15)
+- Fake eval data (5 resumes, 10 jobs, expected matches, 5 meeting notes) lives in `eval/data/`.
+- `python eval/run_eval.py` runs matching, cover letters, resume suggestions, meeting summaries and follow-up emails on it and writes `eval/reports/eval_report.md`: match-ranking agreement, possible invented facts, referral-status accuracy and action-item recall. Needs `LLM_*` in `.env`; `--offline` runs the keyword matcher only.
+- Details: `eval/README.md`.
+
 ## Database
 - Create or upgrade: `python scripts/init_db.py` (path from `DATABASE_PATH`, default `data/careerpilot.db`)
 - Schema, migrations and data-access functions: see `docs/database.md`

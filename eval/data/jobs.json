@@ -1,0 +1,82 @@
+[
+  {
+    "id": "J01",
+    "title": "Data Analyst",
+    "company": "Northwind Analytics",
+    "location": "Denver, CO",
+    "remote": false,
+    "description": "Northwind Analytics is hiring a Data Analyst to turn sales data into decisions. You will write SQL queries against our warehouse, build Tableau dashboards for regional managers, and maintain Excel reporting packs. Requirements: 2+ years of SQL, Tableau or a similar BI tool, strong Excel, and clear communication with non-technical stakeholders. Python is a plus."
+  },
+  {
+    "id": "J02",
+    "title": "Senior Data Scientist",
+    "company": "Helix Labs",
+    "location": "Remote",
+    "remote": true,
+    "description": "Helix Labs seeks a Senior Data Scientist to build machine learning models for genomic research. Requirements: PhD in a quantitative field, 5+ years building production ML models in Python, deep learning with PyTorch, and experience publishing research. Experience with bioinformatics pipelines strongly preferred."
+  },
+  {
+    "id": "J03",
+    "title": "Associate Product Manager",
+    "company": "Brightpath Software",
+    "location": "Boulder, CO",
+    "remote": false,
+    "description": "Brightpath Software is looking for an Associate Product Manager to own the roadmap for our scheduling app. You will run user research interviews, write product requirements, prioritize the backlog with engineering in an agile process, and track adoption metrics. Requirements: experience working with engineers, user research, agile or Scrum, and a data-informed approach to prioritization. MBA a plus."
+  },
+  {
+    "id": "J04",
+    "title": "Marketing Analyst",
+    "company": "Summit Outdoor Co",
+    "location": "Golden, CO",
+    "remote": false,
+    "description": "Summit Outdoor Co needs a Marketing Analyst to measure campaign performance. You will analyze Google Analytics data, design and read A/B tests, build weekly performance reports in Excel and SQL, and recommend budget shifts across email, paid search and social channels. Requirements: Google Analytics, A/B testing, SQL, and a love of the outdoors."
+  },
+  {
+    "id": "J05",
+    "title": "Financial Analyst (FP&A)",
+    "company": "Ridgeline Capital",
+    "location": "Denver, CO",
+    "remote": false,
+    "description": "Ridgeline Capital is hiring a Financial Analyst on the FP&A team. You will build three-statement financial models in Excel, prepare monthly budget-versus-actual variance reports, support the annual budgeting cycle, and produce rolling forecasts for leadership. Requirements: financial modeling, forecasting, variance analysis, advanced Excel, and a finance or accounting degree."
+  },
+  {
+    "id": "J06",
+    "title": "UX Researcher",
+    "company": "Canyon Health",
+    "location": "Remote",
+    "remote": true,
+    "description": "Canyon Health is looking for a UX Researcher to understand how patients use our telehealth app. You will plan and run usability tests and user interviews, synthesize findings into personas and journey maps, and work with designers in Figma to improve flows. Requirements: usability testing, qualitative interviewing, research synthesis, and familiarity with Figma."
+  },
+  {
+    "id": "J07",
+    "title": "Supply Chain Analyst",
+    "company": "Front Range Logistics",
+    "location": "Aurora, CO",
+    "remote": false,
+    "description": "Front Range Logistics needs a Supply Chain Analyst to keep inventory moving. You will monitor inventory levels in SAP, build demand forecasts, analyze supplier lead times, and lead process improvement projects in the warehouse. Requirements: SAP or a similar ERP, demand forecasting, inventory management, Excel, and process improvement experience such as Lean or Six Sigma."
+  },
+  {
+    "id": "J08",
+    "title": "Backend Software Engineer",
+    "company": "Cobalt Systems",
+    "location": "Remote",
+    "remote": true,
+    "description": "Cobalt Systems is hiring a Backend Software Engineer to build payment microservices. Requirements: 3+ years of Java or Kotlin, designing REST APIs, AWS (Lambda, DynamoDB), Docker and Kubernetes, and writing automated tests. Computer science degree or equivalent experience."
+  },
+  {
+    "id": "J09",
+    "title": "Business Operations Associate",
+    "company": "Aspen Grove Partners",
+    "location": "Boulder, CO",
+    "remote": false,
+    "description": "Aspen Grove Partners seeks a Business Operations Associate to improve how the company runs. You will map and streamline internal processes, build Excel trackers and KPI reports, coordinate cross-functional projects with stakeholders, and support budgeting and planning. Requirements: process improvement, Excel, project coordination, stakeholder management, and a structured, analytical mindset. MBA candidates welcome."
+  },
+  {
+    "id": "J10",
+    "title": "Brand Marketing Manager",
+    "company": "Pine & Pebble Goods",
+    "location": "Fort Collins, CO",
+    "remote": false,
+    "description": "Pine & Pebble Goods is hiring a Brand Marketing Manager to own our brand strategy. You will plan integrated campaigns, manage the marketing budget, brief creative agencies, and grow social media engagement. Requirements: brand strategy, campaign management, budget ownership, social media marketing, and strong storytelling."
+  }
+]

@@ -1,0 +1,211 @@
+"""Scoring helpers for the evaluation harness (pure functions, no LLM, no I/O).
+
+* :func:`ranking_metrics` / :func:`summarize_rankings` — how well the matcher's
+  ranking agrees with the human-expected best matches.
+* :func:`find_invented_facts` — numbers and proper names in generated text that
+  never appear in the source text the generator was given.
+* :func:`referral_accuracy` / :func:`action_item_recall` — meeting-note checks.
+
+The invented-fact check is deliberately simple and advisory: it compares
+literal tokens, so it can miss a paraphrased invention and can flag a word the
+model capitalised for emphasis. Every flag is listed in the report so a human
+can confirm it.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+
+__all__ = [
+    "REFERRAL_STATUSES",
+    "action_item_recall",
+    "find_invented_facts",
+    "ranking_metrics",
+    "referral_accuracy",
+    "summarize_rankings",
+]
+
+#: Referral status values from the task 21 spec (outcomes.referral_status).
+REFERRAL_STATUSES = ("none", "discussed", "offered", "requested", "submitted")
+
+# --- ranking -----------------------------------------------------------------------
+
+
+def rank_jobs(scores: Mapping[str, int]) -> list[str]:
+    """Job ids ordered best first; ties broken by job id so runs are repeatable."""
+    return sorted(scores, key=lambda job_id: (-scores[job_id], job_id))
+
+
+def ranking_metrics(scores: Mapping[str, int], expected: Sequence[str], *, k: int = 3) -> dict:
+    """Compare one resume's job scores with its expected best matches.
+
+    Returns the predicted top-k, whether the predicted #1 is the expected #1,
+    how many of the expected top-k appear in the predicted top-k (as a 0..1
+    share), the rank of the expected #1, and its reciprocal rank.
+    """
+    if not scores or not expected:
+        raise ValueError("ranking_metrics needs scores and at least one expected job")
+    ranked = rank_jobs(scores)
+    best = expected[0]
+    best_rank = ranked.index(best) + 1 if best in ranked else None
+    top_k = ranked[:k]
+    want = list(expected[:k])
+    return {
+        "predicted_top": top_k,
+        "expected_top": want,
+        "top1_hit": ranked[0] == best,
+        "overlap_at_k": len(set(top_k) & set(want)) / len(want),
+        "expected_best_rank": best_rank,
+        "reciprocal_rank": 1 / best_rank if best_rank else 0.0,
+    }
+
+
+def summarize_rankings(per_resume: Iterable[dict]) -> dict:
+    """Average the per-resume metrics: top-1 accuracy, mean overlap@k, MRR."""
+    rows = list(per_resume)
+    if not rows:
+        return {"cases": 0, "top1_accuracy": 0.0, "mean_overlap_at_k": 0.0, "mrr": 0.0}
+    n = len(rows)
+    return {
+        "cases": n,
+        "top1_accuracy": sum(r["top1_hit"] for r in rows) / n,
+        "mean_overlap_at_k": sum(r["overlap_at_k"] for r in rows) / n,
+        "mrr": sum(r["reciprocal_rank"] for r in rows) / n,
+    }
+
+
+# --- invented facts ----------------------------------------------------------------
+
+_NUMBER_RE = re.compile(r"\$?\d[\d,]*(?:\.\d+)?%?")
+_WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9&'+#\-]*")
+# A run of capitalised words ("Lena Ortiz", "Front Range Logistics"), allowing
+# "&" and short connectors inside company names ("Pine & Pebble Goods").
+_PROPER_RE = re.compile(
+    r"[A-Z][A-Za-z0-9'+#\-]*(?:(?:\s+(?:&|of|and|de|la)\s+|\s+)[A-Z][A-Za-z0-9'+#\-]*)*"
+)
+
+#: Capitalised words that carry no factual claim (greetings, sign-offs, roles).
+_GENERIC = frozenset(
+    """
+    i i'm i've i'd i'll dear hi hello hey thanks thank sincerely best regards warm
+    warmly kind cheers respectfully yours mr ms mrs dr hiring manager team subject re
+    linkedin email resume cv cover letter p.s ps ok
+    """.split()
+)
+
+#: Ordinary words that often start a sentence; skipped only at a sentence start.
+_SENTENCE_STARTERS = frozenset(
+    """
+    a an the this that these those my our your his her their its we you he she they it
+    in on at for with as by from to of and but or so if when while after before during
+    since because although though also then please here there what how why where which
+    who would could should will can may might let consider add highlight emphasize
+    emphasise move lead reorder quantify include mention use rewrite replace keep remove
+    focus describe show great finally first second third next additionally currently
+    recently today tomorrow yesterday summary action follow send prepare connect read
+    apply review update schedule ask share tell reach write attach both each all any some
+    no not yes one two three overall given based however meanwhile otherwise note
+    discussed talked met spoke agreed shared offered requested submitted suggested
+    recommended mentioned explained noted said asked
+    """.split()
+)
+
+
+def _normalize_number(token: str) -> str:
+    return token.replace("$", "").replace(",", "").rstrip("%").rstrip(".")
+
+
+def _source_numbers(source: str) -> set[str]:
+    return {_normalize_number(n) for n in _NUMBER_RE.findall(source)}
+
+
+def _source_words(source: str) -> set[str]:
+    return {w.lower().strip("'-") for w in _WORD_RE.findall(source)}
+
+
+def _at_sentence_start(text: str, index: int) -> bool:
+    before = text[:index].rstrip()
+    return not before or before[-1] in ".!?:\n\"'(-•*" or text[:index].endswith("\n")
+
+
+def find_invented_facts(output: str, sources: Sequence[str]) -> list[str]:
+    """List numbers and proper names in *output* that no source text contains.
+
+    *sources* are the texts the generator was given (resume, job posting,
+    meeting notes...). A number counts as present when its digits appear in a
+    source number ("$50,000" matches "50000"). A capitalised word counts as
+    present when the same word appears anywhere in the sources (any case).
+    Single ordinary words at the start of a sentence and generic letter words
+    ("Dear", "Sincerely") are ignored. Returns human-readable flags, unique,
+    in order of appearance.
+    """
+    if not output or not output.strip():
+        return []
+    source = "\n".join(s for s in sources if s)
+    numbers = _source_numbers(source)
+    words = _source_words(source)
+    flags: list[str] = []
+
+    for match in _NUMBER_RE.finditer(output):
+        raw = match.group(0).rstrip(".,")
+        core = _normalize_number(raw)
+        if core and core not in numbers:
+            flags.append(f"number '{raw}'")
+
+    for match in _PROPER_RE.finditer(output):
+        phrase = match.group(0)
+        tokens = [t for t in re.split(r"\s+", phrase) if t not in {"&", "of", "and", "de", "la"}]
+        if _at_sentence_start(output, match.start()):
+            # An ordinary sentence-opening word is not a name ("Recently I led…").
+            first = tokens[0].lower()
+            if first in _SENTENCE_STARTERS or first.endswith(("ed", "ing", "ly")):
+                tokens = tokens[1:]
+        tokens = [t for t in tokens if t.lower() not in _GENERIC]  # "Acme Corp I" -> "Acme Corp"
+        unknown = [
+            t for t in tokens
+            if t.lower().strip("'-") not in words and t.lower().removesuffix("'s") not in words
+        ]
+        if not unknown:
+            continue
+        flags.append(f"name '{' '.join(tokens)}'")
+
+    seen: set[str] = set()
+    unique = []
+    for flag in flags:
+        if flag not in seen:
+            seen.add(flag)
+            unique.append(flag)
+    return unique
+
+
+# --- meetings ----------------------------------------------------------------------
+
+
+def referral_accuracy(pairs: Iterable[tuple[str, str | None]]) -> dict:
+    """Share of meetings whose predicted referral status equals the expected one.
+
+    *pairs* are ``(expected, predicted)``; predicted values are compared
+    case-insensitively and a missing prediction counts as wrong.
+    """
+    rows = [(e, (p or "").strip().lower()) for e, p in pairs]
+    if not rows:
+        return {"cases": 0, "correct": 0, "accuracy": 0.0}
+    correct = sum(1 for expected, predicted in rows if expected == predicted)
+    return {"cases": len(rows), "correct": correct, "accuracy": correct / len(rows)}
+
+
+def action_item_recall(expected_items: Sequence[Mapping], predicted_items: Sequence[str]) -> dict:
+    """How many expected action items the model found.
+
+    An expected item counts as found when every one of its ``keywords``
+    appears (case-insensitively) in a single predicted item.
+    """
+    lowered = [item.lower() for item in predicted_items]
+    found, missed = [], []
+    for item in expected_items:
+        keywords = [k.lower() for k in item["keywords"]]
+        hit = any(all(k in text for k in keywords) for text in lowered)
+        (found if hit else missed).append(item["description"])
+    total = len(expected_items)
+    return {"found": found, "missed": missed, "recall": len(found) / total if total else 1.0}
