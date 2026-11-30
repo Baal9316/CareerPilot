@@ -71,13 +71,15 @@ def create_profile(
     raw_resume_text: str | None = None,
     raw_linkedin_text: str | None = None,
     extracted: dict | None = None,
-    target_roles: list[str] | None = None,
+    target_roles: list[str] | list[dict] | None = None,
     **fields: Any,
 ) -> int:
     """Insert a profile and return its id.
 
-    ``extracted`` and ``target_roles`` are stored as JSON. Other keyword
-    arguments must be profile columns (``name``, ``email``, ...).
+    ``extracted`` and ``target_roles`` are stored as JSON. ``target_roles``
+    is either the raw titles (list of str) or the confirmed role dicts from
+    the profile task (``{title, seniority, industries, evidence}``). Other
+    keyword arguments must be profile columns (``name``, ``email``, ...).
     """
     unknown = set(fields) - set(_PROFILE_TEXT_FIELDS)
     if unknown:
