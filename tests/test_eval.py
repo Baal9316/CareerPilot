@@ -79,9 +79,27 @@ def test_number_formats_match_the_source():
     assert checks.find_invented_facts("Managed $60,000.", SOURCE) == ["number '$60,000'"]
 
 
-def test_sentence_start_name_is_still_flagged():
-    flags = checks.find_invented_facts("Maria said hello. Thanks!", ["notes about Dana"])
+def test_sentence_start_name_is_flagged_when_used_as_a_name():
+    flags = checks.find_invented_facts("Maria said hello. I thanked Maria again.", ["notes about Dana"])
     assert flags == ["name 'Maria'"]
+
+
+def test_ordinary_sentence_openers_are_not_names():
+    text = "Whether or not. Under pressure, yes. Detail the work. Provide numbers. Per our chat, thanks."
+    assert checks.find_invented_facts(text, ["notes about Dana"]) == []
+
+
+def test_sentence_start_acronym_is_still_flagged():
+    assert checks.find_invented_facts("DMAIC helped.", ["Lean project"]) == ["name 'DMAIC'"]
+
+
+def test_spelled_out_acronym_counts_as_present():
+    text = "I am a Master of Business Administration candidate."
+    assert checks.find_invented_facts(text, ["MBA candidate"]) == []
+
+
+def test_follow_up_mid_sentence_is_generic():
+    assert checks.find_invented_facts("Thanks for the chat — a quick Follow-up note.", ["coffee chat"]) == []
 
 
 def test_possessive_of_a_known_name_is_fine():
@@ -194,7 +212,7 @@ class FakeLLM:
             return json.dumps({"summary": "A helpful chat.", "referral_status": "offered",
                                "action_items": ["Send a thank-you note", "Send the updated resume"]})
         if system == reference_networking.EMAIL_SYSTEM_PROMPT:
-            return json.dumps({"subject": "Thank you", "body": "Hi, great to meet you. Maria says hello."})
+            return json.dumps({"subject": "Thank you", "body": "Hi, great to meet you. I spoke with Maria yesterday."})
         raise AssertionError(f"unexpected prompt: {system[:60]}")
 
 

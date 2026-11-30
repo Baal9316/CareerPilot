@@ -90,7 +90,7 @@ _GENERIC = frozenset(
     """
     i i'm i've i'd i'll dear hi hello hey thanks thank sincerely best regards warm
     warmly kind cheers respectfully yours mr ms mrs dr hiring manager team subject re
-    linkedin email resume cv cover letter p.s ps ok
+    linkedin email resume cv cover letter p.s ps ok follow-up
     jd ats kpi kpis roi pm faq eod asap
     """.split()
 )
@@ -180,10 +180,15 @@ def find_invented_facts(output: str, sources: Sequence[str]) -> list[str]:
     *sources* are the texts the generator was given (resume, job posting,
     meeting notes...). A number counts as present when its digits appear in a
     source number ("$50,000" matches "50000"). A capitalised word counts as
-    present when the same word appears anywhere in the sources (any case).
-    Single ordinary words at the start of a sentence and generic letter words
-    ("Dear", "Sincerely") are ignored. Returns human-readable flags, unique,
-    in order of appearance.
+    present when the same word appears anywhere in the sources (any case), and
+    a spelled-out acronym counts when the acronym is in the sources ("Master of
+    Business Administration" for "MBA"). Generic letter words ("Dear",
+    "Sincerely") are ignored. A single capitalised word at the start of a
+    sentence is treated as an ordinary word unless the text also uses it
+    capitalised mid-sentence or it is an acronym ("DMAIC") — invented names and
+    companies almost always appear mid-sentence ("…worked with Maria"), so this
+    trades a rare miss for far fewer false alarms. Returns human-readable
+    flags, unique, in order of appearance.
     """
     if not output or not output.strip():
         return []
@@ -198,15 +203,29 @@ def find_invented_facts(output: str, sources: Sequence[str]) -> list[str]:
         if core and core not in numbers:
             flags.append(f"number '{raw}'")
 
-    for match in _PROPER_RE.finditer(output):
+    phrases = list(_PROPER_RE.finditer(output))
+    # Capitalised words the text uses mid-sentence: those are real names.
+    mid_sentence_caps = {
+        token
+        for match in phrases if not _at_sentence_start(output, match.start())
+        for token in re.split(r"\s+", match.group(0))
+    }
+    for match in phrases:
         phrase = match.group(0)
         tokens = [t for t in re.split(r"\s+", phrase) if t not in {"&", "of", "and", "de", "la"}]
-        if tokens and _at_sentence_start(output, match.start()) and _ordinary_opener(tokens[0]):
-            tokens = tokens[1:]  # "Recently I led…", "Furthermore, …" — not names
+        if tokens and _at_sentence_start(output, match.start()):
+            first = tokens[0]
+            if _ordinary_opener(first):
+                tokens = tokens[1:]  # "Recently I led…", "Furthermore, …" — not names
+            elif len(tokens) == 1 and first not in mid_sentence_caps and not first.isupper():
+                continue  # "Whether…", "Provide…": an ordinary word that opens a sentence
         tokens = [t for t in tokens if t.lower() not in _GENERIC]  # "Acme Corp I" -> "Acme Corp"
         unknown = [t for t in tokens if not _is_known(t, words)]
         if not unknown:
             continue
+        initials = "".join(t[0] for t in tokens).lower()
+        if len(tokens) > 1 and initials in words:
+            continue  # spelled-out acronym: "Master Business Administration" for MBA
         flags.append(f"name '{' '.join(tokens)}'")
 
     seen: set[str] = set()
