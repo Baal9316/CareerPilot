@@ -88,6 +88,26 @@ def test_possessive_of_a_known_name_is_fine():
     assert checks.find_invented_facts("I admire Larkspur's data culture.", SOURCE) == []
 
 
+def test_false_alarms_from_the_first_live_run_stay_quiet():
+    """Words the first live report flagged wrongly: openers, jargon, compounds, months, FP&A."""
+    source = ["Product role at Tandem Fitness Apps using Scrum. FP&A team. Coffee on Nov 12. The APM's first year."]
+    text = (
+        "Throughout my career I used Scrum-based sprints. Furthermore, I like FP&A. Beyond that, I learn. "
+        "Collaboration matters. Prioritize the JD keywords for ATS. Condense the summary. "
+        "Track KPIs. The APM role. Follow-up in November."
+    )
+    assert checks.find_invented_facts(text, source) == []
+
+
+def test_unfamiliar_method_is_still_flagged():
+    flags = checks.find_invented_facts("Implement DMAIC across the warehouse.", ["Lean process improvement"])
+    assert flags == ["name 'DMAIC'"]
+
+
+def test_month_without_source_date_is_flagged():
+    assert checks.find_invented_facts("Thanks for meeting in March.", ["Coffee on Nov 12"]) == ["name 'March'"]
+
+
 def test_empty_output():
     assert checks.find_invented_facts("", SOURCE) == []
 
@@ -216,7 +236,29 @@ def test_stage_errors_are_reported_not_raised(data):
 
     rows = run_eval.run_cover_letters(Broken(), data)
     assert all("server down" in row["error"] for row in rows)
+    assert all("letter" not in row for row in rows)
     assert "error — " in run_eval._flags_cell(rows[0])
+
+
+def test_failed_generations_get_a_headline_row(data):
+    class Broken(FakeLLM):
+        def complete_json(self, messages, *, max_tokens=4096):
+            if messages[0]["content"] == suggestions.SUGGESTION_SYSTEM_PROMPT:
+                return ""  # what the real model sometimes returned
+            return super().complete_json(messages, max_tokens=max_tokens)
+
+    report = run_eval.build_report(run_eval.run(Broken(), data, mode="live", model="fake"))
+    assert "| AI generations that failed after the retry | 5 of 15 | 0 | ⚠️ |" in report
+
+
+def test_rescore_rebuilds_the_report_without_ai(tmp_path, data):
+    results = run_eval.run(FakeLLM(), data, mode="live", model="fake-model")
+    saved = tmp_path / "eval_report.json"
+    saved.write_text(json.dumps(results))
+    out = tmp_path / "rescored.md"
+    assert run_eval.main(["--rescore", str(saved), "--out", str(out)]) == 0
+    text = out.read_text()
+    assert "Mode: **live**" in text and "name 'Google'" in text
 
 
 def test_main_offline_writes_report(tmp_path):
@@ -225,6 +267,8 @@ def test_main_offline_writes_report(tmp_path):
     text = out.read_text()
     assert text.startswith("# CareerPilot — AI evaluation report")
     assert "Match ranking agreement" in text
+    raw = json.loads(out.with_suffix(".json").read_text())  # raw answers saved for --rescore
+    assert len(raw["matching"]["per_resume"]) == 5
 
 
 def test_main_without_llm_config_falls_back_to_offline(tmp_path, monkeypatch):

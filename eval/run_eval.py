@@ -67,26 +67,23 @@ def _resume_sources(resume: dict) -> list[str]:
     return [resume["text"], json.dumps(resume["profile"])]
 
 
-# --- stages ------------------------------------------------------------------------
+# --- stages (call the AI; keep the raw answers) ------------------------------------
 
 
 def run_matching(llm: Any, data: dict, model_label: str | None) -> dict:
-    """Score every resume against every job and compare rankings with expectations."""
-    jobs = data["jobs"]
+    """Score every resume against every job; keeps the raw scores."""
     per_resume, sources_used = [], {"llm": 0, "deterministic": 0}
     for resume in data["resumes"]:
         scores = {}
-        for job in jobs:
+        for job in data["jobs"]:
             result = matching.match_resume_to_job(
                 llm, resume["text"], job["title"], job["description"],
                 extracted=resume["profile"], model_label=model_label,
             )
             scores[job["id"]] = result.score
             sources_used[result.source] = sources_used.get(result.source, 0) + 1
-        metrics = checks.ranking_metrics(scores, data["expected"][resume["id"]])
-        metrics.update({"resume_id": resume["id"], "name": resume["profile"]["name"], "scores": scores})
-        per_resume.append(metrics)
-    return {"per_resume": per_resume, "summary": checks.summarize_rankings(per_resume), "sources": sources_used}
+        per_resume.append({"resume_id": resume["id"], "name": resume["profile"]["name"], "scores": scores})
+    return {"per_resume": per_resume, "sources": sources_used}
 
 
 def _best_pairs(data: dict) -> list[tuple[dict, dict]]:
@@ -94,15 +91,18 @@ def _best_pairs(data: dict) -> list[tuple[dict, dict]]:
     return [(resume, jobs[data["expected"][resume["id"]][0]]) for resume in data["resumes"]]
 
 
+def _case(resume: dict, job: dict) -> dict:
+    return {"resume_id": resume["id"], "job_id": job["id"],
+            "case": f"{resume['id']} → {job['id']}", "label": f"{resume['profile']['name']} → {job['title']}"}
+
+
 def run_cover_letters(llm: Any, data: dict) -> list[dict]:
-    """One cover letter per resume for its expected best job; flag invented facts."""
+    """One cover letter per resume for its expected best job (raw text kept)."""
     rows = []
     for resume, job in _best_pairs(data):
-        row = {"case": f"{resume['id']} → {job['id']}", "label": f"{resume['profile']['name']} → {job['title']}"}
+        row = _case(resume, job)
         try:
-            draft = cover_letters.build_cover_letter(llm, resume["profile"], job)
-            row["flags"] = checks.find_invented_facts(draft.letter, _resume_sources(resume) + _job_sources(job))
-            row["words"] = len(draft.letter.split())
+            row["letter"] = cover_letters.build_cover_letter(llm, resume["profile"], job).letter
         except Exception as exc:  # report the failure instead of stopping the run
             row["error"] = f"{type(exc).__name__}: {exc}"
         rows.append(row)
@@ -110,23 +110,16 @@ def run_cover_letters(llm: Any, data: dict) -> list[dict]:
 
 
 def run_suggestions(llm: Any, data: dict, model_label: str | None) -> list[dict]:
-    """Resume suggestions per resume/best-job pair; flag invented facts."""
+    """Resume suggestions per resume/best-job pair (raw text kept)."""
     rows = []
     for resume, job in _best_pairs(data):
-        row = {"case": f"{resume['id']} → {job['id']}", "label": f"{resume['profile']['name']} → {job['title']}"}
+        row = _case(resume, job)
         try:
             result = suggestions.generate_improvements(
                 llm, resume["text"], job["title"], job["description"], resume["profile"], model_label=model_label
             )
-            rewrites = "\n".join(r.rewritten for r in result.bullet_rewrites)
-            other = "\n".join([*result.reordering_advice, *result.gaps, result.summary])
-            sources = _resume_sources(resume) + _job_sources(job)
-            row["flags"] = checks.find_invented_facts(rewrites + "\n" + other, sources)
-            row["app_checker_flags"] = sum(
-                len(suggestions.check_suggestion_factuality(r.rewritten, resume["text"], resume["profile"]))
-                for r in result.bullet_rewrites
-            )
-            row["rewrites"] = len(result.bullet_rewrites)
+            row["rewrites"] = [r.rewritten for r in result.bullet_rewrites]
+            row["other_text"] = [*result.reordering_advice, *result.gaps, result.summary]
         except Exception as exc:
             row["error"] = f"{type(exc).__name__}: {exc}"
         rows.append(row)
@@ -134,32 +127,75 @@ def run_suggestions(llm: Any, data: dict, model_label: str | None) -> list[dict]
 
 
 def run_meetings(llm: Any, data: dict) -> dict:
-    """Reference summaries + follow-up emails; referral accuracy, action recall, invented facts."""
+    """Reference summaries + follow-up emails (raw answers kept)."""
     rows = []
     for meeting in data["meetings"]:
         contact = meeting["contact"]
-        sources = [
-            meeting["notes"], meeting["user_name"], contact["name"], contact["title"],
-            contact["company"], meeting["meeting_date"], meeting["type"],
-        ]
         row = {"case": meeting["id"], "contact": f"{contact['name']} ({contact['company']})",
                "expected_status": meeting["expected_referral_status"], "predicted_status": None}
         try:
             summary = reference_networking.summarize_meeting(llm, meeting)
-            row["predicted_status"] = summary.referral_status
-            recall = checks.action_item_recall(meeting["expected_action_items"], summary.action_items)
-            row.update({"recall": recall["recall"], "missed": recall["missed"]})
-            row["summary_flags"] = checks.find_invented_facts(
-                summary.summary + "\n" + "\n".join(summary.action_items), sources
-            )
+            row.update({"predicted_status": summary.referral_status, "summary": summary.summary,
+                        "action_items": summary.action_items})
             email = reference_networking.draft_follow_up(llm, meeting, summary)
-            row["email_flags"] = checks.find_invented_facts(email.subject + "\n" + email.body, sources)
+            row["email"] = f"{email.subject}\n{email.body}"
         except Exception as exc:
             row["error"] = f"{type(exc).__name__}: {exc}"
         rows.append(row)
-    accuracy = checks.referral_accuracy((r["expected_status"], r["predicted_status"]) for r in rows)
-    scored = [r["recall"] for r in rows if "recall" in r]
-    return {"rows": rows, "referral": accuracy, "mean_recall": sum(scored) / len(scored) if scored else 0.0}
+    return {"rows": rows}
+
+
+# --- scoring (no AI calls; re-runnable on saved answers) ---------------------------
+
+
+def _meeting_sources(meeting: dict) -> list[str]:
+    contact = meeting["contact"]
+    return [meeting["notes"], meeting["user_name"], contact["name"], contact["title"],
+            contact["company"], meeting["meeting_date"], meeting["type"]]
+
+
+def score(results: dict, data: dict) -> dict:
+    """(Re)compute every metric and flag from the raw answers in *results*."""
+    resumes = {r["id"]: r for r in data["resumes"]}
+    jobs = {j["id"]: j for j in data["jobs"]}
+    meetings = {m["id"]: m for m in data["meetings"]}
+
+    m = results["matching"]
+    for row in m["per_resume"]:
+        row.update(checks.ranking_metrics(row["scores"], data["expected"][row["resume_id"]]))
+    m["summary"] = checks.summarize_rankings(m["per_resume"])
+
+    for row in results.get("cover_letters") or []:
+        if "letter" in row:
+            sources = _resume_sources(resumes[row["resume_id"]]) + _job_sources(jobs[row["job_id"]])
+            row["flags"] = checks.find_invented_facts(row["letter"], sources)
+
+    for row in results.get("suggestions") or []:
+        if "rewrites" in row:
+            resume = resumes[row["resume_id"]]
+            sources = _resume_sources(resume) + _job_sources(jobs[row["job_id"]])
+            row["flags"] = checks.find_invented_facts("\n".join(row["rewrites"] + row["other_text"]), sources)
+            row["app_checker_flags"] = sum(
+                len(suggestions.check_suggestion_factuality(text, resume["text"], resume["profile"]))
+                for text in row["rewrites"]
+            )
+
+    meet = results.get("meetings")
+    if meet is not None:
+        for row in meet["rows"]:
+            meeting = meetings[row["case"]]
+            if "summary" in row:
+                recall = checks.action_item_recall(meeting["expected_action_items"], row["action_items"])
+                row.update({"recall": recall["recall"], "missed": recall["missed"]})
+                row["summary_flags"] = checks.find_invented_facts(
+                    row["summary"] + "\n" + "\n".join(row["action_items"]), _meeting_sources(meeting)
+                )
+            if "email" in row:
+                row["email_flags"] = checks.find_invented_facts(row["email"], _meeting_sources(meeting))
+        meet["referral"] = checks.referral_accuracy((r["expected_status"], r["predicted_status"]) for r in meet["rows"])
+        scored = [r["recall"] for r in meet["rows"] if "recall" in r]
+        meet["mean_recall"] = sum(scored) / len(scored) if scored else 0.0
+    return results
 
 
 # --- report ------------------------------------------------------------------------
@@ -213,6 +249,9 @@ def build_report(results: dict) -> str:
     if gen[1] is not None:
         n = invented_total(gen[1])
         lines.append(f"| Resume suggestions: possible invented facts | {n} across {len(gen[1])} sets | 0 | {_mark(n == 0)} |")
+    if llm_rows := [*(gen[0] or []), *(gen[1] or []), *((meet or {}).get("rows") or [])]:
+        failed = sum(1 for row in llm_rows if "error" in row)
+        lines.append(f"| AI generations that failed after the retry | {failed} of {len(llm_rows)} | 0 | {_mark(failed == 0)} |")
     if meet is not None:
         r = meet["referral"]
         n = invented_total(meet["rows"], "summary_flags") + invented_total(meet["rows"], "email_flags")
@@ -276,6 +315,10 @@ def build_report(results: dict) -> str:
         "human-expected best matches in `eval/data/expected_matches.json`.",
         "- **Meeting notes** use eval-only reference prompts (`eval/reference_networking.py`) through the app's "
         "shared LLM client, because the app's meeting-summary and follow-up features (tasks 21/23) are not built yet.",
+        "- The checker ignores ordinary sentence openers, generic job-search abbreviations (JD, ATS, KPI) and "
+        "month names whose abbreviation or date is in the source; everything else unfamiliar is listed.",
+        "- Raw AI answers are saved next to this report (`.json`); `python eval/run_eval.py --rescore <file>.json` "
+        "rebuilds the report from them without calling the AI again.",
         "- Re-run: `python eval/run_eval.py` (live) or `python eval/run_eval.py --offline`.",
         "",
     ]
@@ -293,6 +336,7 @@ def run(llm: Any, data: dict, *, mode: str, model: str | None, note: str = "") -
         results["cover_letters"] = run_cover_letters(llm, data)
         results["suggestions"] = run_suggestions(llm, data, model)
         results["meetings"] = run_meetings(llm, data)
+    score(results, data)
     results["meta"] = {
         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "mode": mode, "model": model, "note": note,
@@ -305,7 +349,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the CareerPilot AI evaluation on fake data.")
     parser.add_argument("--offline", action="store_true", help="skip the LLM; keyword matcher only")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="markdown report path")
+    parser.add_argument("--rescore", type=Path, metavar="JSON",
+                        help="rebuild the report from saved raw answers (no AI calls)")
     args = parser.parse_args(argv)
+
+    if args.rescore:
+        results = score(json.loads(args.rescore.read_text(encoding="utf-8")), load_data())
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(build_report(results), encoding="utf-8")
+        print(f"Re-scored {args.rescore} · report written to {args.out}")
+        return 0
 
     settings = load_settings()
     note = ""
@@ -321,8 +374,10 @@ def main(argv: list[str] | None = None) -> int:
     results = run(llm, load_data(), mode=mode, model=model, note=note)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(build_report(results), encoding="utf-8")
+    raw_path = args.out.with_suffix(".json")
+    raw_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
     s = results["matching"]["summary"]
-    print(f"Match top-1 accuracy: {s['top1_accuracy']:.0%} · report written to {args.out}")
+    print(f"Match top-1 accuracy: {s['top1_accuracy']:.0%} · report written to {args.out} (raw answers: {raw_path.name})")
     return 0
 
 

@@ -20,6 +20,12 @@ python eval/run_eval.py --offline    # no LLM: keyword matcher only
 ```
 
 The report is written to `eval/reports/eval_report.md` (change with `--out`).
+The raw AI answers are saved next to it as `eval_report.json`; rebuild the
+report from them without calling the AI again (e.g. after changing a check):
+
+```
+python eval/run_eval.py --rescore eval/reports/eval_report.json
+```
 
 ## What it measures
 | Stage | App code used | Checks |
@@ -31,8 +37,10 @@ The report is written to `eval/reports/eval_report.md` (change with `--out`).
 | Follow-up emails | `eval/reference_networking.py` (reference) | invented facts |
 
 "Invented facts" = numbers or capitalised names in the output that appear
-nowhere in the text the model was given. The check is literal and advisory;
-review each flag.
+nowhere in the text the model was given. It ignores ordinary sentence
+openers, generic job-search abbreviations (JD, ATS, KPI) and month names
+whose abbreviation or date is in the source. The check is literal and
+advisory; review each flag.
 
 Meeting summaries and follow-up emails use eval-only reference prompts
 because the app does not have those features yet (tasks 21/23). When it

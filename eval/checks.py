@@ -91,6 +91,7 @@ _GENERIC = frozenset(
     i i'm i've i'd i'll dear hi hello hey thanks thank sincerely best regards warm
     warmly kind cheers respectfully yours mr ms mrs dr hiring manager team subject re
     linkedin email resume cv cover letter p.s ps ok
+    jd ats kpi kpis roi pm faq eod asap
     """.split()
 )
 
@@ -108,8 +109,22 @@ _SENTENCE_STARTERS = frozenset(
     no not yes one two three overall given based however meanwhile otherwise note
     discussed talked met spoke agreed shared offered requested submitted suggested
     recommended mentioned explained noted said asked
+    throughout beyond furthermore moreover prior through across within without above below
+    besides despite instead likewise similarly ultimately together collaboration
+    condense explicit direct list combine promote place submit notify front-load start begin
+    open close frame tailor align mirror swap cut trim shorten expand clarify spell group
+    bring put make take give get set lean ensure state cite note mention try aim drop
+    track build run measure own drive grow learn join meet call check confirm
     """.split()
 )
+
+#: Suffixes of ordinary words (verbs, adverbs, abstract nouns) for sentence-start words.
+_ORDINARY_SUFFIXES = ("ed", "ing", "ly", "ize", "ise", "ate", "ion", "ive", "ent", "ant", "ous", "al", "ment", "ness")
+
+_MONTHS = {
+    "january": "jan", "february": "feb", "march": "mar", "april": "apr", "may": "may", "june": "jun",
+    "july": "jul", "august": "aug", "september": "sep", "october": "oct", "november": "nov", "december": "dec",
+}
 
 
 def _normalize_number(token: str) -> str:
@@ -121,7 +136,37 @@ def _source_numbers(source: str) -> set[str]:
 
 
 def _source_words(source: str) -> set[str]:
-    return {w.lower().strip("'-") for w in _WORD_RE.findall(source)}
+    words = set()
+    for raw in _WORD_RE.findall(source):
+        word = raw.lower().strip("'-")
+        words.add(word)
+        words.add(word.removesuffix("'s"))
+        words.update(part for part in re.split(r"[&\-]", word) if part)
+    # Month names count as present when the source has the abbreviation or an ISO date.
+    for month, abbr in _MONTHS.items():
+        number = f"-{list(_MONTHS).index(month) + 1:02d}-"
+        if abbr in words or number in source:
+            words.add(month)
+    return words
+
+
+def _is_known(token: str, words: set[str]) -> bool:
+    """True when *token* (or its singular / hyphen parts) occurs in the sources."""
+    word = token.lower().strip("'-").removesuffix("'s")
+    if word in words or word.rstrip("s") in words or word in _GENERIC or word.rstrip("s") in _GENERIC:
+        return True
+    parts = [part for part in re.split(r"[&\-]", word) if part]
+    return len(parts) > 1 and any(part in words for part in parts)
+
+
+def _ordinary_opener(token: str) -> bool:
+    """True for a capitalised word that is just an ordinary sentence opener."""
+    word = token.lower().split("-")[0]  # "Follow-up" -> "follow"
+    singular = word.removesuffix("s")
+    return (
+        word in _SENTENCE_STARTERS or singular in _SENTENCE_STARTERS
+        or word.endswith(_ORDINARY_SUFFIXES) or singular.endswith(_ORDINARY_SUFFIXES)
+    )
 
 
 def _at_sentence_start(text: str, index: int) -> bool:
@@ -156,16 +201,10 @@ def find_invented_facts(output: str, sources: Sequence[str]) -> list[str]:
     for match in _PROPER_RE.finditer(output):
         phrase = match.group(0)
         tokens = [t for t in re.split(r"\s+", phrase) if t not in {"&", "of", "and", "de", "la"}]
-        if _at_sentence_start(output, match.start()):
-            # An ordinary sentence-opening word is not a name ("Recently I led…").
-            first = tokens[0].lower()
-            if first in _SENTENCE_STARTERS or first.endswith(("ed", "ing", "ly")):
-                tokens = tokens[1:]
+        if tokens and _at_sentence_start(output, match.start()) and _ordinary_opener(tokens[0]):
+            tokens = tokens[1:]  # "Recently I led…", "Furthermore, …" — not names
         tokens = [t for t in tokens if t.lower() not in _GENERIC]  # "Acme Corp I" -> "Acme Corp"
-        unknown = [
-            t for t in tokens
-            if t.lower().strip("'-") not in words and t.lower().removesuffix("'s") not in words
-        ]
+        unknown = [t for t in tokens if not _is_known(t, words)]
         if not unknown:
             continue
         flags.append(f"name '{' '.join(tokens)}'")
