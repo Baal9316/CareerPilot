@@ -4,6 +4,7 @@ Usage (from the repository root)::
 
     python eval/run_eval.py              # live: uses the LLM from .env
     python eval/run_eval.py --offline    # no LLM: keyword matcher only
+    python eval/run_eval.py --quick      # fast check: 2 resumes, 2 meetings
     python eval/run_eval.py --out eval/reports/my_run.md
 
 Stages:
@@ -40,6 +41,9 @@ from eval import checks, reference_networking  # noqa: E402
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
 DEFAULT_OUT = Path(__file__).resolve().parent / "reports" / "eval_report.md"
+QUICK_OUT = Path(__file__).resolve().parent / "reports" / "eval_report_quick.md"
+#: --quick keeps this many resumes and meetings (all 10 jobs stay, so ranking still means something).
+QUICK_CASES = 2
 
 
 # --- data --------------------------------------------------------------------------
@@ -56,6 +60,17 @@ def load_data(data_dir: Path = DATA_DIR) -> dict[str, Any]:
         "jobs": read("jobs.json"),
         "expected": expected,
         "meetings": read("meetings.json"),
+    }
+
+
+def quick_subset(data: dict, cases: int = QUICK_CASES) -> dict:
+    """The first *cases* resumes and meetings, with all jobs (for a fast check)."""
+    resumes = data["resumes"][:cases]
+    return {
+        **data,
+        "resumes": resumes,
+        "expected": {r["id"]: data["expected"][r["id"]] for r in resumes},
+        "meetings": data["meetings"][:cases],
     }
 
 
@@ -348,13 +363,21 @@ def run(llm: Any, data: dict, *, mode: str, model: str | None, note: str = "") -
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the CareerPilot AI evaluation on fake data.")
     parser.add_argument("--offline", action="store_true", help="skip the LLM; keyword matcher only")
-    parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="markdown report path")
+    parser.add_argument("--quick", action="store_true",
+                        help=f"fast check: {QUICK_CASES} resumes and {QUICK_CASES} meetings (about 28 LLM calls)")
+    parser.add_argument("--out", type=Path, default=None,
+                        help="markdown report path (default eval/reports/eval_report.md, "
+                             "or eval_report_quick.md with --quick)")
     parser.add_argument("--rescore", type=Path, metavar="JSON",
                         help="rebuild the report from saved raw answers (no AI calls)")
     args = parser.parse_args(argv)
+    if args.out is None:
+        args.out = QUICK_OUT if args.quick else DEFAULT_OUT
 
     if args.rescore:
-        results = score(json.loads(args.rescore.read_text(encoding="utf-8")), load_data())
+        saved = json.loads(args.rescore.read_text(encoding="utf-8"))
+        data = quick_subset(load_data()) if saved.get("meta", {}).get("quick") else load_data()
+        results = score(saved, data)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(build_report(results), encoding="utf-8")
         print(f"Re-scored {args.rescore} · report written to {args.out}")
@@ -370,8 +393,16 @@ def main(argv: list[str] | None = None) -> int:
     else:
         llm, mode, model = LlmClient(settings), "live", settings.llm_model
 
-    print(f"Running eval ({mode})… this makes about 70 LLM calls in live mode." if mode == "live" else "Running eval (offline)…")
-    results = run(llm, load_data(), mode=mode, model=model, note=note)
+    data = load_data()
+    if args.quick:
+        data = quick_subset(data)
+        note = (note + " " if note else "") + (
+            f"Quick run: {QUICK_CASES} of 5 resumes and {QUICK_CASES} of 5 meetings — use the full run for the slide."
+        )
+    calls = len(data["resumes"]) * len(data["jobs"]) + 2 * len(data["resumes"]) + 2 * len(data["meetings"])
+    print(f"Running eval ({mode})… about {calls} LLM calls." if mode == "live" else "Running eval (offline)…")
+    results = run(llm, data, mode=mode, model=model, note=note)
+    results["meta"]["quick"] = args.quick
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(build_report(results), encoding="utf-8")
     raw_path = args.out.with_suffix(".json")

@@ -276,3 +276,26 @@ def test_main_without_llm_config_falls_back_to_offline(tmp_path, monkeypatch):
     out = tmp_path / "report.md"
     assert run_eval.main(["--out", str(out)]) == 0
     assert "LLM not configured" in out.read_text()
+
+
+def test_quick_subset_keeps_all_jobs(data):
+    quick = run_eval.quick_subset(data)
+    assert [r["id"] for r in quick["resumes"]] == ["R1", "R2"]
+    assert set(quick["expected"]) == {"R1", "R2"}
+    assert len(quick["meetings"]) == 2
+    assert len(quick["jobs"]) == 10
+
+
+def test_quick_live_run_makes_fewer_calls(data):
+    llm = FakeLLM()
+    run_eval.run(llm, run_eval.quick_subset(data), mode="live", model="fake")
+    assert llm.calls == 2 * 10 + 2 + 2 + 2 * 2  # 28 instead of 70
+
+
+def test_main_quick_writes_its_own_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_eval, "QUICK_OUT", tmp_path / "quick.md")
+    assert run_eval.main(["--quick", "--offline"]) == 0
+    text = (tmp_path / "quick.md").read_text()
+    assert "Quick run: 2 of 5 resumes" in text
+    assert "(2 resumes)" in text
+    assert json.loads((tmp_path / "quick.json").read_text())["meta"]["quick"] is True

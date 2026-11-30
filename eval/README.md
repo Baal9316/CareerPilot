@@ -17,9 +17,11 @@ From the repository root, with the virtual environment active:
 ```
 python eval/run_eval.py              # live: uses LLM_* from .env (~70 LLM calls)
 python eval/run_eval.py --offline    # no LLM: keyword matcher only
+python eval/run_eval.py --quick      # fast check: 2 resumes, 2 meetings (~28 calls)
 ```
 
-The report is written to `eval/reports/eval_report.md` (change with `--out`).
+The report is written to `eval/reports/eval_report.md` (`eval_report_quick.md`
+with `--quick`, so a quick check never overwrites the slide report; change with `--out`).
 The raw AI answers are saved next to it as `eval_report.json`; rebuild the
 report from them without calling the AI again (e.g. after changing a check):
 
