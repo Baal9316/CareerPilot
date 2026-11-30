@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from careerpilot.config import Settings, load_settings
 
 __all__ = [
+    "BRIEF_REASONING",
     "LlmClient",
     "LlmError",
     "chat_messages",
@@ -38,6 +39,17 @@ class ChatClient(Protocol):
     def complete_json(
         self, messages: Sequence[dict[str, str]], *, max_tokens: int = 2048
     ) -> str: ...
+
+
+#: Appended to system prompts whose answers are long (cover letters, resume
+#: suggestions). The course model reasons before it answers and the reasoning
+#: counts against max_tokens; long reasoning left no room for the JSON and the
+#: T15 eval saw truncated or empty answers in 3 of 10 such calls.
+BRIEF_REASONING = (
+    " Think briefly: keep any reasoning before your answer to a few short "
+    "sentences, then write the complete JSON. A complete, valid JSON answer "
+    "matters more than long deliberation."
+)
 
 
 def chat_messages(system: str, user: str) -> list[dict[str, str]]:

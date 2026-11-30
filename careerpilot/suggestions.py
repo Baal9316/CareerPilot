@@ -23,7 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from careerpilot.llm import chat_messages, validated_json
+from careerpilot.llm import BRIEF_REASONING, chat_messages, validated_json
 
 __all__ = [
     "SuggestionsError",
@@ -49,7 +49,9 @@ SUGGESTION_SYSTEM_PROMPT = (
     "{\"bullet_rewrites\": [{\"original\": \"…\", \"rewritten\": \"…\", "
     "\"note\": \"…\"}], \"reordering_advice\": [\"…\"], "
     "\"stated_keywords\": [\"…\"], \"gaps\": [\"…\"], "
-    "\"summary\": \"…\"}."
+    "\"summary\": \"…\"}. Keep it focused: at most 5 bullet rewrites and "
+    "at most 4 items in each other list."
+    + BRIEF_REASONING
 )
 
 _NUMBER_RE = re.compile(r"\b\d+(?:[.,]\d+)?%?")
