@@ -156,6 +156,7 @@ def test_db_path_comes_from_environment(monkeypatch, tmp_path):
 
 
 def test_db_path_default(monkeypatch, tmp_path):
+    monkeypatch.delenv("DATABASE_PATH", raising=False)  # conftest defaults it to a tmp db
     monkeypatch.chdir(tmp_path)  # no .env here, so the built-in default applies
     assert str(default_db_path()) == "data/careerpilot.db"
 

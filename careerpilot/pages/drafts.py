@@ -30,6 +30,7 @@ from careerpilot.suggestions import (
     SuggestionsError,
     check_suggestion_factuality,
 )
+from careerpilot.ui_text import md_safe
 
 TITLE = "Drafts"
 DESCRIPTION = "Generate tailored cover letters and resume improvement suggestions."
@@ -154,7 +155,7 @@ def _cover_letter_tab(conn: sqlite3.Connection, profile_id: int) -> None:
     items = state.get_cover_letter_items()
     if items:
         st.subheader("Resume items this letter used")
-        st.write(" • ".join(items))
+        st.markdown(md_safe(" • ".join(items)))
 
 
 # --- T13: resume improvement suggestions -------------------------------------
@@ -163,23 +164,23 @@ def _cover_letter_tab(conn: sqlite3.Connection, profile_id: int) -> None:
 def _render_improvements(profile: dict, result: ImprovementSet) -> None:
     """Render one improvement set + run the factuality check on rewrites."""
     if result.summary:
-        st.write(result.summary)
+        st.markdown(md_safe(result.summary))
     if result.bullet_rewrites:
         st.subheader("Bullet rewrites (using the job's language)")
         for rewrite in result.bullet_rewrites:
             col_original, col_rewritten = st.columns(2)
             with col_original:
                 st.markdown("**Original**")
-                st.write(rewrite.original)
+                st.markdown(md_safe(rewrite.original))
             with col_rewritten:
                 st.markdown("**Suggested rewrite**")
-                st.write(rewrite.rewritten)
+                st.markdown(md_safe(rewrite.rewritten))
                 if rewrite.note:
                     st.caption(rewrite.note)
             for flag in check_suggestion_factuality(
                 rewrite.rewritten, profile.get("raw_resume_text") or "", profile.get("extracted")
             ):
-                st.warning(f"Factuality flag — {flag}")
+                st.warning(md_safe(f"Factuality flag — {flag}"))
     if result.stated_keywords:
         st.subheader("Keywords you already support (consider stating them)")
         st.pills(
@@ -192,11 +193,11 @@ def _render_improvements(profile: dict, result: ImprovementSet) -> None:
     if result.reordering_advice:
         st.subheader("Reordering advice")
         for advice in result.reordering_advice:
-            st.markdown(f"- {advice}")
+            st.markdown(md_safe(f"- {advice}"))
     if result.gaps:
         st.subheader("Gaps — add only if true for you")
         for gap in result.gaps:
-            st.markdown(f"- {gap}")
+            st.markdown(md_safe(f"- {gap}"))
         st.caption(
             "Gaps are suggestions for things the profile does not currently "
             "claim — they are not resume facts and are excluded from the "

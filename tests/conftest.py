@@ -37,7 +37,7 @@ _CARERPILOT_ENV_VARS = (
 
 
 @pytest.fixture(autouse=True)
-def _clean_careerpilot_env(monkeypatch):
+def _clean_careerpilot_env(monkeypatch, tmp_path):
     """Remove every CareerPilot variable from the environment before each test.
 
     Also neutralizes a real ``.env`` file (setup step 3 creates one): tests
@@ -46,6 +46,11 @@ def _clean_careerpilot_env(monkeypatch):
     """
     for name in _CARERPILOT_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+    # Default every test to its own empty database; the app restores the
+    # latest saved profile at start, so it must never see the developer's
+    # real data/careerpilot.db. Tests that need a specific path still
+    # override this with monkeypatch.setenv.
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "careerpilot-test.db"))
     # Neutralize ONLY the repo-default ".env" (setup step 3 creates one) —
     # tests that read their own explicit env file still work.
     import careerpilot.config as config_module

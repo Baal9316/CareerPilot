@@ -6,6 +6,7 @@ Status: project setup in progress.
 - Install: `python -m venv .venv && .venv/bin/pip install -r requirements.txt`
 - Tests: `.venv/bin/pytest -q`
 - App: `.venv/bin/streamlit run app.py`
+- Your most recent saved profile reopens automatically when you refresh or restart the app; uploading a resume again updates that profile instead of creating a new one.
 
 ## Pages
 Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Drafts (cover letters & resume suggestions) · Tracker (applications) · Networking (contacts, meetings, follow-ups) · Chat (career Q&A)
