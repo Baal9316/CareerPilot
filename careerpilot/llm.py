@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from careerpilot.config import Settings, load_settings
 
 __all__ = [
+    "BRIEF_REASONING",
     "LlmClient",
     "LlmError",
     "chat_messages",
@@ -40,6 +41,22 @@ class ChatClient(Protocol):
     ) -> str: ...
 
     def complete(self, messages: Sequence[dict[str, str]], *, max_tokens: int = 4096) -> str: ...
+
+
+#: When a JSON answer is cut off at max_tokens, complete_json retries once
+#: with the budget multiplied by this factor (capped at MAX_RETRY_TOKENS).
+TRUNCATION_RETRY_FACTOR = 3
+MAX_RETRY_TOKENS = 16384
+
+#: Appended to system prompts whose answers are long (cover letters, resume
+#: suggestions). The course model reasons before it answers and the reasoning
+#: counts against max_tokens; long reasoning left no room for the JSON and the
+#: T15 eval saw truncated or empty answers in 3 of 10 such calls.
+BRIEF_REASONING = (
+    " Think briefly: keep any reasoning before your answer to a few short "
+    "sentences, then write the complete JSON. A complete, valid JSON answer "
+    "matters more than long deliberation."
+)
 
 
 def chat_messages(system: str, user: str) -> list[dict[str, str]]:
@@ -76,7 +93,11 @@ class LlmClient:
         endpoint fails or returns non-JSON text. Response validation is
         the caller's job (pydantic models in ``careerpilot.schemas``).
         The default budget is generous because the course reasoning model
-        spends tokens on reasoning before the visible JSON content.
+        spends tokens on reasoning before the visible JSON content. If the
+        answer is still cut off at the limit (``finish_reason == "length"``),
+        the request is sent once more with a larger budget
+        (:data:`TRUNCATION_RETRY_FACTOR`, capped at :data:`MAX_RETRY_TOKENS`)
+        instead of handing a half-written JSON object to the caller.
         """
         if not self.configured:
             raise LlmError(
@@ -84,18 +105,32 @@ class LlmClient:
                 "LLM_API_KEY in .env (see .env.example)."
             )
         client = self._client or self._openai()
-        try:
-            response = client.chat.completions.create(
-                model=self._settings.llm_model,
-                messages=list(messages),
-                response_format={"type": "json_object"},
-                max_tokens=max_tokens,
-            )
-            text = response.choices[0].message.content
-        except LlmError:
-            raise
-        except Exception as exc:  # network, auth, malformed response
-            raise LlmError(f"LLM request failed: {exc}") from exc
+        budget, retried = max_tokens, False
+        while True:
+            try:
+                response = client.chat.completions.create(
+                    model=self._settings.llm_model,
+                    messages=list(messages),
+                    response_format={"type": "json_object"},
+                    max_tokens=budget,
+                )
+                choice = response.choices[0]
+                text = choice.message.content
+            except LlmError:
+                raise
+            except Exception as exc:  # network, auth, malformed response
+                raise LlmError(f"LLM request failed: {exc}") from exc
+            truncated = getattr(choice, "finish_reason", None) == "length"
+            bigger = min(budget * TRUNCATION_RETRY_FACTOR, MAX_RETRY_TOKENS)
+            if truncated and not retried and bigger > budget:
+                budget, retried = bigger, True  # cut off by the token limit: ask once more with more room
+                continue
+            if truncated:
+                raise LlmError(
+                    f"LLM answer was cut off at the {budget}-token limit "
+                    "(the model spent its budget before finishing the JSON)."
+                )
+            break
         if text is None:
             raise LlmError("LLM returned an empty response.")
         try:
