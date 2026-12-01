@@ -77,6 +77,16 @@ class LlmClient:
                 max_tokens=max_tokens,
             )
             text = response.choices[0].message.content
+            if text is None or not text.strip():
+                # The reasoning model occasionally burns its token budget and
+                # emits nothing; retry once with a larger budget before giving up.
+                response = client.chat.completions.create(
+                    model=self._settings.llm_model,
+                    messages=list(messages),
+                    response_format={"type": "json_object"},
+                    max_tokens=max(max_tokens, 8192),
+                )
+                text = response.choices[0].message.content
         except LlmError:
             raise
         except Exception as exc:  # network, auth, malformed response

@@ -153,3 +153,87 @@ def test_complete_json_rejects_non_json_output():
     client = LlmClient(openai_client=_LlmStub(transport), settings=settings)
     with pytest.raises(LlmError, match="not valid JSON"):
         client.complete_json([{"role": "user", "content": "hi"}])
+
+
+class _SeqMessage:
+    """Returns the payload's text as completion content."""
+
+    def __init__(self, payload):
+        self._payload = payload
+
+    @property
+    def content(self):
+        return self._payload["text"]
+
+
+class _SeqChoice:
+    def __init__(self, payload):
+        self._payload = payload
+
+    @property
+    def message(self):
+        return _SeqMessage(self._payload)
+
+
+class _SeqCompletion:
+    def __init__(self, payload):
+        self._payload = payload
+
+    @property
+    def choices(self):
+        return [_SeqChoice(self._payload)]
+
+
+class _SeqCompletions:
+    def __init__(self, owner):
+        self._owner = owner
+
+    def create(self, **kwargs):
+        self._owner.calls.append(kwargs)
+        return _SeqCompletion(self._owner.payloads.pop(0))
+
+
+class _SeqNamespace:
+    def __init__(self, owner):
+        self.completions = _SeqCompletions(owner)
+
+
+class _SequencedClient:
+    """openai.OpenAI stand-in yielding one payload per create() call."""
+
+    def __init__(self, payloads):
+        self.payloads = list(payloads)
+        self.calls = []
+        self.chat = _SeqNamespace(self)
+
+
+def test_complete_json_retries_empty_content_with_larger_budget():
+    """An empty first response (reasoning budget burned) triggers one retry
+    with a larger budget instead of failing the call."""
+    settings = Settings(llm_base_url="http://x", llm_model="m", llm_api_key="k")
+    sequenced = _SequencedClient([{"text": None}, {"text": '{"ok": true}'}])
+    client = LlmClient(openai_client=sequenced, settings=settings)
+    result = client.complete_json([{"role": "user", "content": "extract"}], max_tokens=4096)
+    assert json.loads(result) == {"ok": True}
+    assert len(sequenced.calls) == 2
+    assert sequenced.calls[-1]["max_tokens"] >= 8192
+    assert sequenced.calls[-1]["response_format"] == {"type": "json_object"}
+
+
+def test_complete_json_empty_twice_raises():
+    """Two empty responses in a row still raise a clear LlmError."""
+    settings = Settings(llm_base_url="http://x", llm_model="m", llm_api_key="k")
+    sequenced = _SequencedClient([{"text": None}, {"text": None}])
+    client = LlmClient(openai_client=sequenced, settings=settings)
+    with pytest.raises(LlmError, match="empty response"):
+        client.complete_json([{"role": "user", "content": "hi"}], max_tokens=4096)
+    assert len(sequenced.calls) == 2
+
+
+def test_complete_json_retries_blank_string_once():
+    """Whitespace-only content counts as empty and is retried once."""
+    settings = Settings(llm_base_url="http://x", llm_model="m", llm_api_key="k")
+    sequenced = _SequencedClient([{"text": "   "}, {"text": "{}"}])
+    client = LlmClient(openai_client=sequenced, settings=settings)
+    assert client.complete_json([{"role": "user", "content": "hi"}]) == "{}"
+    assert len(sequenced.calls) == 2
