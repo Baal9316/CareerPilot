@@ -29,11 +29,11 @@ Full setup (Python version, environment, sample data, troubleshooting): **[docs/
 4. **Draft application materials** — grounded cover letters (tone/length options, editable, export as .txt/.docx) and resume improvement suggestions: bullet rewrites using the posting's language, reordering advice, and keywords you already support — with a factuality check that flags anything not in your resume.
 5. **Track applications** — saved → applied → interviewing → offer → rejected, with notes and dates.
 6. **Ask your own data questions** — a career Q&A chat grounded in your profile, saved jobs and network.
-7. **Manage your network** — import contacts from a LinkedIn PDF or pasted text (shared-background hints included), ready for meetings and follow-ups.
+7. **Manage your network** — import contacts from a LinkedIn PDF or pasted text (shared-background hints included), browse them with details, log meetings, and track follow-ups.
 
 ## Pages
 
-Profile · Jobs · Matches · Drafts (cover letters + resume suggestions) · Tracker · Networking · Chat
+Home · Profile · Jobs · Matches · Drafts (cover letters + resume suggestions) · Tracker · Networking · Chat
 
 ## Features in the repo today
 
@@ -46,7 +46,9 @@ Profile · Jobs · Matches · Drafts (cover letters + resume suggestions) · Tra
 | Resume suggestions + factuality check (T13) | Drafts → Resume suggestions | Rewrites, reordering, keywords, gaps |
 | Tracker (T10) | Tracker page | Statuses, notes, dates, two-step remove |
 | Contact import (T22) | Networking page | LinkedIn PDF/paste, shared background, duplicate warning |
+| Contacts, meetings, follow-ups (T23) | Networking page | Contacts list & details, meeting log, follow-up queue, Tracker referral badge |
 | Career chat (T14) | Chat page | Budgeted context from the user's own data |
+| Home landing + theme (T25) | Home page | Sky/clouds theme applied app-wide |
 
 ## Documentation
 
@@ -66,4 +68,4 @@ Profile · Jobs · Matches · Drafts (cover letters + resume suggestions) · Tra
 
 ## Project status
 
-All core features merged to `main` (T01–T16, T22, T23, T25). See the task tracker (CareerPilot_Team_Task_Tracker) for delivery-phase status.
+All core features merged to `main` (T01–T16, T22, T23, T25; T24 in review). See the task tracker (CareerPilot_Team_Task_Tracker) for delivery-phase status.
