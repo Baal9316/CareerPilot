@@ -42,6 +42,7 @@ def test_build_without_llm_config_shows_clean_error(monkeypatch, tmp_path):
     """No LLM env vars -> readable st.error, app keeps running."""
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     at = AppTest.from_file(APP, default_timeout=30).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     _upload_resume(at)
     assert not at.exception
     at.button(key="build_profile_btn").click().run()
@@ -58,6 +59,7 @@ def test_build_stores_profile_and_roles_and_shows_form(monkeypatch, tmp_path):
     monkeypatch.setattr(profile_page, "from_settings", lambda: fake)
 
     at = AppTest.from_file(APP, default_timeout=30).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     _upload_resume(at)
     assert not at.exception
 
@@ -100,6 +102,7 @@ def test_build_resume_only_uses_two_llm_calls(monkeypatch, tmp_path):
     monkeypatch.setattr(profile_page, "from_settings", lambda: fake)
 
     at = AppTest.from_file(APP, default_timeout=30).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     _upload_resume(at)
     at.button(key="build_profile_btn").click().run()
     assert not at.exception
