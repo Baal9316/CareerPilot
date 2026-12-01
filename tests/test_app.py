@@ -30,9 +30,20 @@ def _sidebar_text(at):
 
 def test_app_boots_to_default_page_without_profile():
     at = _run_app()
-    titles = [element.value for element in at.title]
-    assert "Profile" in titles  # the default page
+    # The default page is the themed Home landing (no st.title — a headline).
+    headlines = [str(el.value) for el in at.markdown]
+    assert any("Your AI copilot" in headline for headline in headlines)
+    assert any(str(b.label) == "Search for Jobs" for b in at.button)
+    assert any(str(b.label) == "Prep for Takeoff" for b in at.button)
     assert "No profile loaded" in _sidebar_text(at)
+
+
+def test_landing_search_button_switches_to_jobs_page():
+    at = _run_app()
+    at.button(key="go_jobs").click().run()
+    assert not at.exception, at.exception
+    titles = [element.value for element in at.title]
+    assert "Jobs" in titles  # the switch actually navigated
 
 
 def test_sidebar_marks_a_loaded_profile():
