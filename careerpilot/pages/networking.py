@@ -334,8 +334,98 @@ def _render_detail_tab(conn: sqlite3.Connection, profile_id: int) -> None:
             st.write(meeting["notes"])
         if meeting.get("summary"):
             st.caption(f"Summary: {meeting['summary']}")
+        if meeting.get("action_items"):
+            st.caption("Action items: " + " • ".join(meeting["action_items"]))
         if meeting.get("outcome"):
             st.caption(f"Outcome: {meeting['outcome']}")
+        if meeting.get("notes") and not meeting.get("summary"):
+            if st.button("Summarize with AI", key=f"summarize_meeting_{meeting['id']}"):
+                try:
+                    llm = from_settings()
+                    insights = followups.summarize_meeting(
+                        llm,
+                        contact,
+                        meeting["notes"],
+                        meeting_date=meeting["meeting_date"],
+                        meeting_type=meeting["meeting_type"],
+                    )
+                except (LlmError, followups.FollowUpError) as exc:
+                    st.error(str(exc))
+                else:
+                    state.set_meeting_insights(
+                        {
+                            "meeting_id": meeting["id"],
+                            "contact_id": contact["id"],
+                            "summary": insights.summary,
+                            "action_items": insights.action_items,
+                            "referral_status": insights.suggested_referral_status,
+                            "next_step": insights.suggested_next_step,
+                            "follow_up_date": insights.suggested_follow_up_date,
+                        }
+                    )
+                    st.rerun()
+
+    pending = state.get_meeting_insights()
+    if pending and pending.get("contact_id") == contact["id"]:
+        st.subheader("Suggested insights — review and edit before saving")
+        st.caption("Nothing is saved until you confirm. The AI read the notes; you stay in control.")
+        with st.form("confirm_meeting_insights"):
+            summary = st.text_area(
+                "Summary (2-3 sentences)", value=pending.get("summary", ""), height=110
+            )
+            action_items = st.text_area(
+                "Action items (one per line)",
+                value="\n".join(pending.get("action_items", [])),
+            )
+            col_a, col_b = st.columns(2)
+            with col_a:
+                referral = st.selectbox(
+                    "Referral status",
+                    options=CONTACT_REFERRAL_STATUSES,
+                    format_func=REFERRAL_LABELS.get,
+                    index=CONTACT_REFERRAL_STATUSES.index(
+                        pending.get("referral_status") or "none"
+                    ),
+                )
+            with col_b:
+                suggested_date = (pending.get("follow_up_date") or "").strip()
+                try:
+                    default_date = date.fromisoformat(suggested_date)
+                except ValueError:
+                    default_date = date.today()
+                follow_up_date = st.date_input(
+                    "Suggested follow-up date (schedules one)",
+                    value=default_date,
+                    help="A follow-up with this due date will be scheduled on save.",
+                )
+            next_step = st.text_input("Next step", value=pending.get("next_step", ""))
+            st.caption(
+                "Referral status and next step also update this contact's outcome card; "
+                "a follow-up is scheduled for the date above."
+            )
+            saved = st.form_submit_button("Save confirmed insights")
+
+        if saved:
+            meeting_id = pending["meeting_id"]
+            repository.update_meeting_insights(
+                conn,
+                meeting_id,
+                summary=(summary or "").strip() or None,
+                action_items=[line.strip() for line in (action_items or "").splitlines() if line.strip()],
+                outcome=(next_step or "").strip() or None,
+            )
+            repository.update_contact_outcome(
+                conn,
+                contact["id"],
+                referral_status=referral,
+                next_step=(next_step or "").strip() or None,
+            )
+            repository.create_follow_up(
+                conn, contact_id=contact["id"], due_date=follow_up_date.isoformat()
+            )
+            state.clear_meeting_insights()
+            st.success("Insights saved — summary updated and a follow-up scheduled.")
+            st.rerun()
 
     st.subheader("Follow-up")
     with st.form("schedule_follow_up"):
@@ -347,7 +437,7 @@ def _render_detail_tab(conn: sqlite3.Connection, profile_id: int) -> None:
 
 
 def _render_followups_tab(conn: sqlite3.Connection) -> None:
-    """The follow-up queue: due-date order, overdue highlighted, draft hooks."""
+    """The follow-up queue: due-date order, overdue highlighted, draft emails."""
     queue = repository.list_follow_ups(conn)
     if not queue:
         st.info(
@@ -366,17 +456,53 @@ def _render_followups_tab(conn: sqlite3.Connection) -> None:
             else:
                 st.markdown(heading)
             st.caption(f"Status: {item['status']}")
-            col_draft, col_sent, col_skip = st.columns(3)
-            open_draft = col_draft.button("Open draft", key=f"draft_{item['id']}")
-            mark_sent = col_sent.button("Mark sent", key=f"sent_{item['id']}", disabled=item["status"] == "sent")
-            mark_skip = col_skip.button("Mark skipped", key=f"skip_{item['id']}", disabled=item["status"] == "skipped")
+
+            col_kind, col_draft, col_sent, col_skip = st.columns([1.6, 1, 1, 1])
+            kind = col_kind.selectbox(
+                "Email type",
+                options=list(followups.FOLLOW_UP_TYPE_LABELS),
+                format_func=followups.FOLLOW_UP_TYPE_LABELS.get,
+                key=f"fukind_{item['id']}",
+                label_visibility="collapsed",
+            )
+            open_draft = col_draft.button(
+                "Open draft",
+                key=f"draft_{item['id']}",
+                disabled=item["status"] != "open",
+                help="Generates a draft from the latest meeting notes, or opens the stored draft.",
+            )
+            mark_sent = col_sent.button(
+                "Mark sent", key=f"sent_{item['id']}", disabled=item["status"] == "sent"
+            )
+            mark_skip = col_skip.button(
+                "Mark skipped", key=f"skip_{item['id']}", disabled=item["status"] == "skipped"
+            )
+
             if open_draft:
-                draft = followups.open_follow_up_draft(conn, item["id"])
-                if draft:
-                    st.markdown("**Draft**")
-                    st.write(draft)
-                else:
-                    st.info(followups.TASK24_PLACEHOLDER)
+                stored = followups.read_follow_up_email(conn, item["id"])
+                if stored is None:
+                    contact = repository.get_contact(conn, item["contact_id"])
+                    meetings = repository.list_meetings(conn, contact_id=item["contact_id"])
+                    notes = next((m["notes"] for m in meetings if m.get("notes")), None)
+                    if contact is None or not notes:
+                        st.info(followups.TASK24_PLACEHOLDER)
+                    else:
+                        try:
+                            llm = from_settings()
+                            draft = followups.draft_follow_up_email(
+                                llm, contact, notes, kind=kind
+                            )
+                        except (LlmError, followups.FollowUpError) as exc:
+                            st.error(str(exc))
+                        else:
+                            repository.set_follow_up_email(
+                                conn,
+                                item["id"],
+                                subject=draft.subject,
+                                body=draft.body,
+                            )
+                            st.toast("Draft generated — edit it below, then open your mail client.")
+                            st.rerun()
             if mark_sent:
                 repository.mark_follow_up(conn, item["id"], "sent")
                 st.toast("Marked as sent.")
@@ -385,6 +511,36 @@ def _render_followups_tab(conn: sqlite3.Connection) -> None:
                 repository.mark_follow_up(conn, item["id"], "skipped")
                 st.toast("Marked as skipped.")
                 st.rerun()
+
+            stored = followups.read_follow_up_email(conn, item["id"])
+            if stored is not None:
+                subject, body = stored
+                st.caption("Draft saved to SQLite — nothing is sent automatically.")
+                with st.form(f"follow_up_editor_{item['id']}"):
+                    edited_subject = st.text_input(
+                        "Subject", value=subject, key=f"fusub_{item['id']}"
+                    )
+                    edited_body = st.text_area(
+                        "Body", value=body, height=220, key=f"fubod_{item['id']}"
+                    )
+                    if st.form_submit_button("Save draft"):
+                        repository.set_follow_up_email(
+                            conn,
+                            item["id"],
+                            subject=st.session_state.get(f"fusub_{item['id']}", subject),
+                            body=st.session_state.get(f"fubod_{item['id']}", body),
+                        )
+                        st.toast("Draft saved.")
+                        st.rerun()
+                subject_value = st.session_state.get(f"fusub_{item['id']}", subject)
+                body_value = st.session_state.get(f"fubod_{item['id']}", body)
+                st.link_button(
+                    "Open in mail client",
+                    followups.mailto_link(subject_value, body_value),
+                    key=f"mailto_{item['id']}",
+                )
+                st.code(body_value, language=None)
+                st.caption("Select the email text above and press Ctrl+C, or use the mail-client link.")
 
 
 def render() -> None:
