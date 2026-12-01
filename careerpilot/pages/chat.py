@@ -18,6 +18,7 @@ import streamlit as st
 from careerpilot import db, state
 from careerpilot.chat_context import assemble_context
 from careerpilot.llm import LlmError, from_settings
+from careerpilot.ui_text import md_safe
 
 TITLE = "Chat"
 DESCRIPTION = "Ask a virtual career coach questions about your profile, jobs and network."
@@ -117,7 +118,7 @@ def render() -> None:
 
     for message in history:
         with st.chat_message(message["role"]):
-            st.write(message["content"])
+            st.markdown(md_safe(message["content"]))
 
     if not state.has_profile():
         st.caption(
@@ -136,7 +137,7 @@ def render() -> None:
     profile_id = state.get_current_profile_id()
     state.add_chat_message("user", question)
     with st.chat_message("user"):
-        st.write(question)
+        st.markdown(md_safe(question))
     try:
         answer = _answer(question, profile_id, history)
     except LlmError as exc:
@@ -144,4 +145,4 @@ def render() -> None:
         return
     state.add_chat_message("assistant", answer)
     with st.chat_message("assistant"):
-        st.write(answer)
+        st.markdown(md_safe(answer))

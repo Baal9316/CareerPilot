@@ -27,6 +27,7 @@ from careerpilot.contacts import ContactImportError
 from careerpilot.db import get_connection, init_db
 from careerpilot.llm import LlmError, from_settings
 from careerpilot.repository import CONTACT_REFERRAL_STATUSES, MEETING_TYPES
+from careerpilot.ui_text import md_safe
 
 TITLE = "Networking"
 DESCRIPTION = "Contacts, meetings, follow-ups and outreach."
@@ -121,7 +122,7 @@ def _preview_and_save(conn: sqlite3.Connection, profile_id: int, draft: dict) ->
     repository.create_contact(conn, **final)
     conn.commit()
     state.set_draft_contact(None)
-    st.success(f"Saved {final['name']} to your contacts.")
+    st.success(md_safe(f"Saved {final['name']} to your contacts."))
 
 
 def _add_contact_flow(conn: sqlite3.Connection, profile: dict) -> None:
@@ -204,7 +205,7 @@ def _render_contacts_tab(conn: sqlite3.Connection, profile: dict) -> None:
             col_main, col_btn = st.columns([4, 1], vertical_alignment="center")
             with col_main:
                 suffix = f" — {contact.get('current_title')}" if contact.get("current_title") else ""
-                st.markdown(f"**{contact['name']}**{suffix}")
+                st.markdown(md_safe(f"**{contact['name']}**{suffix}"))
                 st.caption(
                     f"{contact.get('company') or 'No company'} · {contact.get('location') or '—'} · "
                     f"referral: {REFERRAL_LABELS.get(contact.get('referral_status') or 'none')}"
@@ -239,7 +240,7 @@ def _render_detail_tab(conn: sqlite3.Connection, profile_id: int) -> None:
         st.error("That contact no longer exists.")
         return
 
-    st.markdown(f"## {contact['name']}")
+    st.markdown(md_safe(f"## {contact['name']}"))
     if contact.get("headline"):
         st.caption(contact["headline"])
     if contact.get("linkedin_url"):
@@ -247,10 +248,10 @@ def _render_detail_tab(conn: sqlite3.Connection, profile_id: int) -> None:
 
     col_a, col_b = st.columns(2)
     with col_a:
-        st.markdown(f"**Current title:** {contact.get('current_title') or '—'}")
-        st.markdown(f"**Location:** {contact.get('location') or '—'}")
+        st.markdown(md_safe(f"**Current title:** {contact.get('current_title') or '—'}"))
+        st.markdown(md_safe(f"**Location:** {contact.get('location') or '—'}"))
     with col_b:
-        st.markdown(f"**Company:** {contact.get('company') or '—'}")
+        st.markdown(md_safe(f"**Company:** {contact.get('company') or '—'}"))
         st.markdown(
             f"**Referral:** {REFERRAL_LABELS.get(contact.get('referral_status') or 'none')}"
         )
@@ -258,15 +259,15 @@ def _render_detail_tab(conn: sqlite3.Connection, profile_id: int) -> None:
         if contact.get("past_roles"):
             st.markdown("**Past roles**")
             for role in contact["past_roles"]:
-                st.markdown(f"- {role}")
+                st.markdown(md_safe(f"- {role}"))
         if contact.get("education"):
             st.markdown("**Education**")
             for entry in contact["education"]:
-                st.markdown(f"- {entry}")
+                st.markdown(md_safe(f"- {entry}"))
         if contact.get("shared_background"):
             st.markdown("**Shared background**")
             for item in contact["shared_background"]:
-                st.markdown(f"- {item}")
+                st.markdown(md_safe(f"- {item}"))
         if not (contact.get("past_roles") or contact.get("education") or contact.get("shared_background")):
             st.caption("Nothing beyond the basics recorded yet.")
 
@@ -331,13 +332,13 @@ def _render_detail_tab(conn: sqlite3.Connection, profile_id: int) -> None:
             f"**{meeting['meeting_date']}** · {MEETING_TYPE_LABELS.get(meeting['meeting_type'], meeting['meeting_type'])}"
         )
         if meeting.get("notes"):
-            st.write(meeting["notes"])
+            st.markdown(md_safe(meeting["notes"]))
         if meeting.get("summary"):
-            st.caption(f"Summary: {meeting['summary']}")
+            st.caption(md_safe(f"Summary: {meeting['summary']}"))
         if meeting.get("action_items"):
-            st.caption("Action items: " + " • ".join(meeting["action_items"]))
+            st.caption(md_safe("Action items: " + " • ".join(meeting["action_items"])))
         if meeting.get("outcome"):
-            st.caption(f"Outcome: {meeting['outcome']}")
+            st.caption(md_safe(f"Outcome: {meeting['outcome']}"))
         if meeting.get("notes") and not meeting.get("summary"):
             if st.button("Summarize with AI", key=f"summarize_meeting_{meeting['id']}"):
                 try:
@@ -452,9 +453,9 @@ def _render_followups_tab(conn: sqlite3.Connection) -> None:
         with st.container(border=True):
             heading = f"**{item['contact_name']}** — {item['contact_company'] or 'no company'} · due {item['due_date']}"
             if overdue:
-                st.warning(f"⚠️ OVERDUE — {heading}")
+                st.warning(md_safe(f"⚠️ OVERDUE — {heading}"))
             else:
-                st.markdown(heading)
+                st.markdown(md_safe(heading))
             st.caption(f"Status: {item['status']}")
 
             col_kind, col_draft, col_sent, col_skip = st.columns([1.6, 1, 1, 1])

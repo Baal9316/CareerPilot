@@ -16,6 +16,7 @@ import streamlit as st
 from careerpilot import repository, state
 from careerpilot.db import get_connection, init_db
 from careerpilot.repository import APPLICATION_STATUSES
+from careerpilot.ui_text import md_safe
 
 TITLE = "Tracker"
 DESCRIPTION = "Track saved applications and update their status."
@@ -116,7 +117,7 @@ def _application_card(conn: sqlite3.Connection, application: dict, referral: str
         heading = application["job_title"]
         if application.get("job_company"):
             heading += f" — {application['job_company']}"
-        st.markdown(f"**{heading}**")
+        st.markdown(md_safe(f"**{heading}**"))
         if referral:  # filled by task 21; nothing is shown until referral data exists
             st.badge(f"Referral: {referral}", icon=":material/handshake:")
         with st.form(f"application_{app_id}"):
