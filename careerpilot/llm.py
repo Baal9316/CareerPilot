@@ -40,6 +40,8 @@ class ChatClient(Protocol):
         self, messages: Sequence[dict[str, str]], *, max_tokens: int = 2048
     ) -> str: ...
 
+    def complete(self, messages: Sequence[dict[str, str]], *, max_tokens: int = 4096) -> str: ...
+
 
 #: Appended to system prompts whose answers are long (cover letters, resume
 #: suggestions). The course model reasons before it answers and the reasoning
@@ -114,6 +116,36 @@ class LlmClient:
             raise LlmError(
                 f"LLM returned text that is not valid JSON: {text[:120]!r}"
             ) from exc
+
+    def complete(
+        self, messages: Sequence[dict[str, str]], *, max_tokens: int = 4096
+    ) -> str:
+        """Send *messages* in plain-text mode and return the reply text.
+
+        Used by the chat page (task 14), where an open-ended answer is
+        expected rather than JSON. Raises :class:`LlmError` when the LLM
+        is unconfigured or the endpoint fails or returns nothing.
+        """
+        if not self.configured:
+            raise LlmError(
+                "LLM is not configured — set LLM_BASE_URL, LLM_MODEL and "
+                "LLM_API_KEY in .env (see .env.example)."
+            )
+        client = self._client or self._openai()
+        try:
+            response = client.chat.completions.create(
+                model=self._settings.llm_model,
+                messages=list(messages),
+                max_tokens=max_tokens,
+            )
+            text = response.choices[0].message.content
+        except LlmError:
+            raise
+        except Exception as exc:  # network, auth, malformed response
+            raise LlmError(f"LLM request failed: {exc}") from exc
+        if not text or not text.strip():
+            raise LlmError("LLM returned an empty response.")
+        return text
 
     def _openai(self) -> Any:
         from openai import OpenAI  # imported here so tests don't need it

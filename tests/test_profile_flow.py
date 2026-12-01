@@ -8,7 +8,7 @@ import pymupdf
 from docx import Document
 from streamlit.testing.v1 import AppTest
 
-from careerpilot.db import get_connection
+from careerpilot.db import get_connection, init_db, SCHEMA_VERSION
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 APP = str(REPO_ROOT / "app.py")
@@ -85,6 +85,7 @@ def _sidebar_text(at) -> str:
 def test_upload_stores_profile_and_updates_sidebar(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     at = AppTest.from_file(APP).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     assert not at.exception
     assert "No profile loaded" in _sidebar_text(at)
 
@@ -109,6 +110,7 @@ def test_upload_stores_profile_and_updates_sidebar(monkeypatch, tmp_path):
 def test_second_upload_updates_existing_profile(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     at = AppTest.from_file(APP).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     at.file_uploader[0].set_value(
         ("first.pdf", _pdf_bytes(["First Resume"]), "application/pdf")
     )
@@ -137,6 +139,7 @@ def test_seeded_profile_shows_loaded_state(monkeypatch, tmp_path):
 def test_corrupt_pdf_shows_error_and_stores_nothing(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     at = AppTest.from_file(APP).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     at.file_uploader[0].set_value(("broken.pdf", b"%PDF-1.4 this is not a real pdf", "application/pdf"))
     at.run()
     assert not at.exception  # error surfaced via st.error, not an app crash
@@ -149,6 +152,7 @@ def test_corrupt_pdf_shows_error_and_stores_nothing(monkeypatch, tmp_path):
 def test_docx_upload_stores_correct_fields(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     at = AppTest.from_file(APP).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     at.file_uploader[0].set_value(
         ("cv.docx", _docx_bytes(["Cover letter target", "Python API engineer"]),
          "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
@@ -172,6 +176,7 @@ def test_docx_upload_stores_correct_fields(monkeypatch, tmp_path):
 def test_empty_text_pdf_warns_but_stores(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     at = AppTest.from_file(APP).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     blank = pymupdf.open()
     try:
         blank.new_page()  # no text layer, like a scanned PDF
@@ -190,6 +195,7 @@ def test_empty_text_pdf_warns_but_stores(monkeypatch, tmp_path):
 def test_long_resume_preview_is_truncated(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     at = AppTest.from_file(APP).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     many_lines = [f"HEAD-line-{i:02d} " + "y" * 30 for i in range(60)]  # ~2500 chars total
     at.file_uploader[0].set_value(("long.pdf", _pdf_bytes(many_lines), "application/pdf"))
     at.run()
@@ -208,11 +214,13 @@ def test_fresh_session_with_same_file_creates_new_profile(monkeypatch, tmp_path)
     pdf = _pdf_bytes(["Hello Work"])
 
     at1 = AppTest.from_file(APP).run()
+    at1.button(key="go_profile").click().run()  # Home landing -> Profile
     at1.file_uploader[0].set_value(("resume.pdf", pdf, "application/pdf"))
     at1.run()
     assert "Profile loaded (id 1)" in _sidebar_text(at1)
 
     at2 = AppTest.from_file(APP).run()  # new session, same browser file
+    at2.button(key="go_profile").click().run()
     assert "No profile loaded" in _sidebar_text(at2)
     at2.file_uploader[0].set_value(("resume.pdf", pdf, "application/pdf"))
     at2.run()
@@ -227,6 +235,7 @@ def test_stale_profile_id_without_tables_does_not_crash(monkeypatch, tmp_path):
     at.session_state["current_profile_id"] = 1
     at.run()
     assert not at.exception
+    at.button(key="go_profile").click().run()  # stale id still boots to Profile
     main_text = " ".join(str(getattr(element, "value", "")) for element in at.main)
     assert "No resume uploaded yet" in main_text  # falls back to the empty state
 
@@ -242,6 +251,7 @@ def test_upload_upgrades_v1_database(monkeypatch, tmp_path):
 
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     at = AppTest.from_file(APP).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     at.file_uploader[0].set_value(("resume.pdf", _pdf_bytes(["Hello Work"]), "application/pdf"))
     at.run()
     assert not at.exception
@@ -254,5 +264,5 @@ def test_upload_upgrades_v1_database(monkeypatch, tmp_path):
         text = conn.execute("SELECT raw_resume_text FROM profiles WHERE id = 1").fetchone()[0]
     finally:
         conn.close()
-    assert version == 3
+    assert version == SCHEMA_VERSION
     assert "Hello Work" in text

@@ -231,3 +231,47 @@ def set_draft_contact(draft: dict | None) -> None:
         st.session_state.pop(DRAFT_CONTACT_KEY, None)
     else:
         st.session_state[DRAFT_CONTACT_KEY] = draft
+
+
+# --- task 14: career-chat history --------------------------------------------
+
+
+_CHAT_HISTORY_KEY = "chat_history"
+
+
+def get_chat_history() -> list[dict]:
+    """The messages so far: ``[{"role": "user"|"assistant", "content": str}]``."""
+    return list(st.session_state.get(_CHAT_HISTORY_KEY) or ())
+
+
+def add_chat_message(role: str, content: str) -> None:
+    """Append one message to the chat history."""
+    if role not in ("user", "assistant"):
+        raise ValueError(f"Unknown chat role {role!r}; expected 'user' or 'assistant'")
+    st.session_state.setdefault(_CHAT_HISTORY_KEY, []).append(
+        {"role": role, "content": content}
+    )
+
+
+def clear_chat() -> None:
+    """Drop the whole conversation (the 'Clear chat' button)."""
+    st.session_state.pop(_CHAT_HISTORY_KEY, None)
+
+
+# --- task 23: contact selected on the Networking page -------------------------
+
+
+SELECTED_CONTACT_KEY = "selected_contact_id"
+
+
+def get_selected_contact_id() -> int | None:
+    """The contact currently open in the Networking detail tab, or None."""
+    return st.session_state.get(SELECTED_CONTACT_KEY)
+
+
+def set_selected_contact_id(contact_id: int | None) -> None:
+    """Remember which contact the detail tab shows; None clears it."""
+    if contact_id is None:
+        st.session_state.pop(SELECTED_CONTACT_KEY, None)
+    else:
+        st.session_state[SELECTED_CONTACT_KEY] = contact_id

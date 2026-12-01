@@ -15,6 +15,7 @@ from collections import deque
 
 import pytest
 
+from careerpilot.db import SCHEMA_VERSION
 from careerpilot.llm import LlmError
 from careerpilot.contacts import (
     ContactImportError,
@@ -249,5 +250,5 @@ def test_v2_database_upgrades_to_v3_keeping_data(tmp_path):
     name = conn.execute("SELECT name FROM profiles WHERE id=1").fetchone()[0]
     conn.close()
     assert "contacts" in tables
-    assert version == 3
+    assert version == SCHEMA_VERSION  # schema version may move forward (v4+)
     assert name == "Jane"  # existing row untouched

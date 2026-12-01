@@ -1,0 +1,8 @@
+{
+  "_note": "For each fake resume: the jobs a careful human reviewer would rank first, second and third. Job ids refer to jobs.json.",
+  "R1": ["J01", "J04", "J09"],
+  "R2": ["J03", "J06", "J09"],
+  "R3": ["J05", "J09", "J07"],
+  "R4": ["J04", "J10", "J01"],
+  "R5": ["J07", "J09", "J05"]
+}

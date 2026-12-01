@@ -109,6 +109,8 @@ def _render_results(
                     "Select this job",
                     key=f"select_{job['id']}",
                     help="Sets the job for the Matches page.",
+                    on_click=state.set_selected_job,
+                    args=(job,),
                 )
             description = job.get("description") or ""
             if description:
@@ -285,7 +287,10 @@ def render() -> None:
     else:
         criteria, results = state.get_search_results()
         if criteria is None:
-            criteria = {}
+            # First visit: show every posting (pre-filtered to confirmed target
+            # roles when there are any) instead of an empty "no matches" state.
+            criteria = {"target_roles_on": bool(target_roles)}
+            results = apply_filters(jobs, target_roles=target_roles or None)
 
     if target_roles:
         on = criteria.get("target_roles_on", bool(target_roles))

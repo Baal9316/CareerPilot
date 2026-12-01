@@ -138,6 +138,7 @@ def test_complete_workflow_upload_to_saved_match(monkeypatch, tmp_path):
 
     # Step 1: upload a resume through the real app (default Profile page).
     at = AppTest.from_file(APP).run()
+    at.button(key="go_profile").click().run()  # Home landing -> Profile
     at.file_uploader[0].set_value(
         ("resume.pdf", _pdf_bytes(["Python developer", "SQL, FastAPI"]), "application/pdf")
     )
