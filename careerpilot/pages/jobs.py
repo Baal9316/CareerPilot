@@ -12,6 +12,7 @@ and results persist in session state so they survive page switches.
 from __future__ import annotations
 
 import sqlite3
+from urllib.parse import urlencode, urlparse
 
 import streamlit as st
 
@@ -29,12 +30,45 @@ from careerpilot.job_filters import (
 )
 from careerpilot.jobdata import fetch_and_store_jobs
 from careerpilot.logos import company_logo_url
+from careerpilot.ui_text import md_safe
 
 TITLE = "Jobs"
 DESCRIPTION = "Search and filter job postings."
 EMPTY_STATE = "No jobs match those filters — widen the search to see more postings."
 
 _REMOTE_OPTIONS = ("Any", "Remote", "Onsite")
+
+#: Reserved top-level domains (RFC 2606) used by the fictional sample postings;
+#: links to them never open.
+_RESERVED_TLDS = (".example", ".test", ".invalid", ".localhost")
+SAMPLE_LINK_NOTE = "Sample posting — this fictional company has no original listing."
+SIMILAR_JOBS_BASE = "https://www.linkedin.com/jobs/search/"
+
+
+def has_real_posting_url(job: dict) -> bool:
+    """True when the job links to a real, openable listing (live Adzuna jobs).
+
+    Sample postings are fictional and their URLs use reserved domains such as
+    ``careers.bluepeak.example``, which never resolve.
+    """
+    url = job.get("url") or ""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return (
+        job.get("source") != "sample"
+        and parsed.scheme in ("http", "https")
+        and bool(host)
+        and not host.endswith(_RESERVED_TLDS)
+    )
+
+
+def similar_jobs_search_url(job: dict) -> str:
+    """A real job-board search for the same title and location."""
+    params = {"keywords": job.get("title") or ""}
+    location = (job.get("location") or "").strip()
+    if location and location.lower() != "remote":
+        params["location"] = location
+    return f"{SIMILAR_JOBS_BASE}?{urlencode(params)}"
 
 
 def _load_jobs(conn: sqlite3.Connection) -> tuple[list[dict], str, list[dict]]:
@@ -90,8 +124,8 @@ def _render_results(
             with col_logo:
                 st.image(company_logo_url(job), width=40)
             with col_title:
-                st.markdown(f"**{job['title']}**")
-                st.caption(job.get("company") or "—")
+                st.markdown(f"**{md_safe(job['title'])}**")
+                st.caption(md_safe(job.get("company") or "—"))
             with col_actions:
                 if st.button("✓ Saved" if is_saved else "Save job", key=f"save_{job['id']}", disabled=is_saved):
                     if profile_id is None:
@@ -115,7 +149,7 @@ def _render_results(
             description = job.get("description") or ""
             if description:
                 snippet = description if len(description) <= 180 else f"{description[:180].rstrip()}…"
-                st.markdown(snippet)
+                st.markdown(md_safe(snippet))
             else:
                 st.caption("No description provided.")
             badges = [JOB_TYPE_LABELS.get(annotated["job_type"], "Full-time")]
@@ -126,12 +160,19 @@ def _render_results(
                 badges.append(EXPERIENCE_LABELS[level] if level in EXPERIENCE_LABELS else level)
             badges.extend(annotated["industries"])
             badges.extend(DEGREE_LABELS[d] if d in DEGREE_LABELS else d for d in annotated["degrees"])
-            st.caption(" · ".join(badges))
-            st.caption(f"📍 {job.get('location') or 'Location not listed'} · 🗓 {_posted_label(job)}")
+            st.caption(md_safe(" · ".join(badges)))
+            st.caption(md_safe(f"📍 {job.get('location') or 'Location not listed'} · 🗓 {_posted_label(job)}"))
             with st.expander("Full description & details"):
-                st.write(job.get("description") or "No description provided.")
-                if job.get("url"):
+                st.markdown(md_safe(job.get("description") or "No description provided."))
+                if has_real_posting_url(job):
                     st.link_button("Open original posting ↗", job["url"])
+                else:
+                    st.caption(SAMPLE_LINK_NOTE)
+                    st.link_button(
+                        "Find similar real jobs ↗",
+                        similar_jobs_search_url(job),
+                        help="Searches LinkedIn Jobs for this title and location.",
+                    )
 
 
 def render() -> None:
