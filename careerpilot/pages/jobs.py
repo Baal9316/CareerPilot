@@ -275,6 +275,7 @@ def render() -> None:
                 max_value=high,
                 value=(default_low, default_high),
                 step=10000,
+                format="$%,d",  # "$60,000" instead of a bare 60000
             )
             if pay_min <= low and pay_max >= high:
                 pay_min, pay_max = None, None

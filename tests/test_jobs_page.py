@@ -91,3 +91,9 @@ def test_pay_band_dollars_are_escaped(monkeypatch, tmp_path):
     pay_captions = [c.value for c in at.caption if "000" in c.value and "Remote" in c.value or "Onsite" in c.value]
     assert pay_captions
     assert all("$" not in c.replace("\\$", "") for c in pay_captions)
+
+
+def test_pay_slider_shows_dollars(monkeypatch, tmp_path):
+    at = _run_jobs_page(monkeypatch, tmp_path)
+    pay = next(s for s in at.slider if s.label == "Pay range (annual)")
+    assert pay.proto.format == "$%,d"
