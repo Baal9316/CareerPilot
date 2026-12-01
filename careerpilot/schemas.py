@@ -124,3 +124,38 @@ class FollowUpDraft(BaseModel):
 
     subject: str
     body: str
+
+
+#: Hard cap for the network connection message (brief: under 300 characters).
+CONNECTION_MESSAGE_LIMIT = 300
+
+
+class PersonKind(BaseModel):
+    """One kind of person worth reaching (a role type, never a named individual)."""
+
+    kind: str
+    why: str = ""
+
+
+class ExpansionSuggestions(BaseModel):
+    """Network-expansion suggestions for one gap (T25 brief)."""
+
+    people: list[PersonKind]
+    connection_message: str = ""
+
+    @field_validator("people")
+    @classmethod
+    def _people_count(cls, value: list[PersonKind]) -> list[PersonKind]:
+        if not 2 <= len(value) <= 3:
+            raise ValueError(f"must suggest between 2 and 3 kinds of people, got {len(value)}")
+        return value
+
+    @field_validator("connection_message")
+    @classmethod
+    def _message_length(cls, value: str) -> str:
+        if len(value) > CONNECTION_MESSAGE_LIMIT:
+            raise ValueError(
+                f"connection message must be under {CONNECTION_MESSAGE_LIMIT} "
+                f"characters, got {len(value)}"
+            )
+        return value

@@ -202,6 +202,30 @@ def clear_meeting_insights() -> None:
 # --- Tracker: two-step remove confirmation -------------------------------------
 
 
+# --- T25: expansion suggestions in session -----------------------------------
+
+#: st.session_state key mapping a target company to its generated
+#: expansion payload ({people: [...], connection_message}) so the Expand
+#: network tab can re-render suggestions between reruns instead of
+#: regenerating (and re-billing the LLM) on every interaction.
+_EXPANSION_RESULTS_KEY = "expansion_results"
+
+
+def get_expansion_results() -> dict:
+    """Return {company: expansion payload} for every suggested gap."""
+    return st.session_state.get(_EXPANSION_RESULTS_KEY, {})
+
+
+def set_expansion_result(company: str, payload: dict) -> None:
+    """Remember the generated suggestions for one company."""
+    st.session_state.setdefault(_EXPANSION_RESULTS_KEY, {})[company] = payload
+
+
+def clear_expansion_results() -> None:
+    """Forget all generated expansion suggestions."""
+    st.session_state.pop(_EXPANSION_RESULTS_KEY, None)
+
+
 #: st.session_state key holding the application id awaiting "Confirm remove".
 PENDING_REMOVAL_KEY = "tracker_pending_removal"
 
