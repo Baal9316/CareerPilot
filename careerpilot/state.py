@@ -256,3 +256,22 @@ def add_chat_message(role: str, content: str) -> None:
 def clear_chat() -> None:
     """Drop the whole conversation (the 'Clear chat' button)."""
     st.session_state.pop(_CHAT_HISTORY_KEY, None)
+
+
+# --- task 23: contact selected on the Networking page -------------------------
+
+
+SELECTED_CONTACT_KEY = "selected_contact_id"
+
+
+def get_selected_contact_id() -> int | None:
+    """The contact currently open in the Networking detail tab, or None."""
+    return st.session_state.get(SELECTED_CONTACT_KEY)
+
+
+def set_selected_contact_id(contact_id: int | None) -> None:
+    """Remember which contact the detail tab shows; None clears it."""
+    if contact_id is None:
+        st.session_state.pop(SELECTED_CONTACT_KEY, None)
+    else:
+        st.session_state[SELECTED_CONTACT_KEY] = contact_id
