@@ -192,18 +192,31 @@ def test_empty_text_pdf_warns_but_stores(monkeypatch, tmp_path):
     assert _row_counts(tmp_path / "test.db") == (1, 1)
 
 
-def test_long_resume_preview_is_truncated(monkeypatch, tmp_path):
+def test_long_resume_preview_shows_full_text(monkeypatch, tmp_path):
+    """The extracted text is shown in full — no 2000-char cap."""
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
     at = AppTest.from_file(APP).run()
     at.button(key="go_profile").click().run()  # Home landing -> Profile
-    many_lines = [f"HEAD-line-{i:02d} " + "y" * 30 for i in range(60)]  # ~2500 chars total
-    at.file_uploader[0].set_value(("long.pdf", _pdf_bytes(many_lines), "application/pdf"))
+
+    # A real multi-page PDF (3 pages x 30 lines) so every line is on paper.
+    doc = pymupdf.open()
+    try:
+        for page_no in range(3):
+            page = doc.new_page()
+            for i in range(30):
+                line = f"HEAD-line-{page_no * 30 + i:02d} " + "y" * 20
+                page.insert_text((72, 60 + 22 * i), line)
+        data = doc.tobytes()
+    finally:
+        doc.close()
+
+    at.file_uploader[0].set_value(("long.pdf", data, "application/pdf"))
     at.run()
     assert not at.exception
     main_text = " ".join(str(getattr(element, "value", "")) for element in at.main)
     assert "HEAD-line-00" in main_text          # head of the text is shown
+    assert "HEAD-line-89" in main_text          # last line: the full text is visible
     assert "(no text extracted)" not in main_text
-    assert "HEAD-line-59" not in main_text      # tail is truncated (PREVIEW_LIMIT = 2000)
 
 
 def test_fresh_session_reopens_the_saved_profile(monkeypatch, tmp_path):
