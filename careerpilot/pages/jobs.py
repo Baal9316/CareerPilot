@@ -71,15 +71,20 @@ def similar_jobs_search_url(job: dict) -> str:
     return f"{SIMILAR_JOBS_BASE}?{urlencode(params)}"
 
 
-def _load_jobs(conn: sqlite3.Connection) -> tuple[list[dict], str, list[dict]]:
-    """Refresh postings and return them plus the source name and target roles."""
+def _load_jobs(conn: sqlite3.Connection) -> tuple[list[dict], str, str | None, list[dict]]:
+    """Refresh postings and return them plus source, notice and target roles.
+
+    ``notice`` is the job-data module's fallback notice (or None when the
+    primary source succeeded) — surfaced to the user so a live-API failure
+    explains itself instead of silently falling back.
+    """
     profile_id = state.get_current_profile_id()
     profile = repo.get_profile(conn, profile_id) if profile_id is not None else None
     if profile is None:
         profile = repo.get_latest_profile(conn)
     roles = [role for role in (profile or {}).get("target_roles") or [] if role and role.get("title")]
     result = fetch_and_store_jobs(conn, target_roles=[role["title"] for role in roles] or None)
-    return repo.list_jobs(conn), result.source, roles
+    return repo.list_jobs(conn), result.source, result.notice, roles
 
 
 def _connected_companies(conn: sqlite3.Connection) -> set[str]:
@@ -183,7 +188,7 @@ def render() -> None:
     db.init_db()
     conn = db.get_connection()
     try:
-        jobs, source, target_roles = _load_jobs(conn)
+        jobs, source, notice, target_roles = _load_jobs(conn)
         profile_id = state.get_current_profile_id()
         if profile_id is None:
             latest = repo.get_latest_profile(conn)
@@ -198,7 +203,12 @@ def render() -> None:
         st.error(f"Could not load job data: {exc}")
         return
 
-    if source == "sample":
+    if notice:
+        # The module's real fallback notice — e.g. "Adzuna API unavailable (…)
+        # — showing curated sample jobs instead." Never hide why a fallback
+        # happened from the user.
+        st.info(notice)
+    elif source == "sample":
         st.info(
             "ℹ️ Showing **curated sample postings** (fictional companies). "
             "Live jobs from real companies with real postings will appear here "
