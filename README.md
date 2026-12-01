@@ -1,40 +1,61 @@
 # CareerPilot
-AI-powered job search assistant — MBAX 6418 final project (CU Boulder, Leeds School of Business).
-Status: project setup in progress.
 
-## Run
-- Install: `python -m venv .venv && .venv/bin/pip install -r requirements.txt`
-- Tests: `.venv/bin/pytest -q`
-- App: `.venv/bin/streamlit run app.py`
+AI-powered job search assistant — MBAX 6418 final project (CU Boulder, Leeds School of Business).
+
+CareerPilot helps job seekers get from "resume" to "referral" in one place. It turns your resume (and optionally your LinkedIn profile) into a structured profile, matches you against real postings with plain-language explanations, drafts application materials grounded only in what you've actually done, and tracks the networking that leads to referrals.
+
+> All AI output is **advisory** — you review and approve everything before it's used.
+
+![App screenshot](images/screenshot.png "CareerPilot — Profile page")
+*Screenshot placeholder — final screenshot to be added before submission.*
+
+## Quick start
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env          # then fill in LLM_API_KEY (see docs/setup.md)
+.venv/bin/python scripts/init_db.py
+.venv/bin/streamlit run app.py
+```
+
+Full setup (Python version, environment, sample data, troubleshooting): **[docs/setup.md](docs/setup.md)**.
+
+## What it does
+
+1. **Build your AI profile** — upload a resume (PDF/DOCX) and optionally a LinkedIn profile (PDF or pasted text — never scraped). The LLM extracts a structured profile, merges the two sources flagging disagreements, and infers 3–5 target roles with the evidence behind each. You confirm or edit everything.
+2. **Find jobs** — browse the curated sample postings or live postings via the optional Adzuna API, pre-filtered to your confirmed target roles, with location/type/pay/remote/experience filters.
+3. **See how you match** — every job gets an explainable compatibility score: what matches, what's missing, and why.
+4. **Draft application materials** — grounded cover letters (tone/length options, editable, export as .txt/.docx) and resume improvement suggestions: bullet rewrites using the posting's language, reordering advice, and keywords you already support — with a factuality check that flags anything not in your resume.
+5. **Track applications** — saved → applied → interviewing → offer → rejected, with notes and dates.
+6. **Ask your own data questions** — a career Q&A chat grounded in your profile, saved jobs and network.
+7. **Manage your network** — import contacts from a LinkedIn PDF or pasted text (shared-background hints included), browse them with details, log meetings, and track follow-ups.
 
 ## Pages
-Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Drafts (cover letters & resume suggestions) · Tracker (applications) · Networking (contacts, meetings, follow-ups) · Chat (career Q&A)
 
-## AI profile (T08)
-- After uploading a resume, optionally add a LinkedIn profile (PDF upload or pasted text) and click **Build profile with AI**.
-- The LLM extracts a structured profile (name, contacts, headline, skills, education, experience, summary), merges the two sources — keeping both renderings and flagging disagreements when they conflict — and infers 3–5 target roles with the evidence behind each (LinkedIn headline and "open to" roles are strong signals).
-- The result appears in an editable form with target roles as confirm/remove/add chips; saving writes it to the `profiles` table (`extracted_json`, `target_roles_json`).
-- Set `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` in `.env` (see `.env.example`) — the LLM is only called when you click the build button.
+Home · Profile · Jobs · Matches · Drafts (cover letters + resume suggestions) · Tracker · Networking · Chat
 
-## Resume suggestions (T13)
-- On the Drafts page, pick a **saved job** and generate resume suggestions: bullet rewrites using the posting's language, reordering advice, and keywords the resume already supports but does not state explicitly.
-- The LLM never adds skills or experience the profile lacks — those are listed separately as **"Gaps — add only if true for you"**.
-- Every rewrite runs through a **deterministic factuality check** that flags any number, employer or tool not found in the resume text (advisory; the user decides).
-- Drafts are stored in the `generated_documents` table (`kind='resume_suggestions'`) with the model that produced them.
+## Features in the repo today
 
-## Job data
-- Curated sample postings (default): `data/sample_jobs.json` — 30 varied, realistic roles across levels, locations and remote options. Used whenever no live API is configured.
-- Optional live search: set `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` and `ADZUNA_COUNTRY` in `.env`. The app then queries Adzuna with your confirmed target roles; if the key is missing or the API fails, it falls back to the sample set and shows a notice. Jobs are stored in SQLite without duplicates (`source` + `external_id` are unique).
+| Feature | Where | Notes |
+| --- | --- | --- |
+| Resume/LinkedIn upload + AI profile build (T08) | Profile page | Target-role inference, source-merge flags |
+| Job search + filters (T09) | Jobs page | Sample dataset or Adzuna; target-role pre-filter |
+| Match scoring (T11) | Matches page | LLM verdict with keyword-overlap fallback |
+| Cover letters (T12) | Drafts → Cover letter | Tone/length, SQLite storage, .txt/.docx export |
+| Resume suggestions + factuality check (T13) | Drafts → Resume suggestions | Rewrites, reordering, keywords, gaps |
+| Tracker (T10) | Tracker page | Statuses, notes, dates, two-step remove |
+| Contact import (T22) | Networking page | LinkedIn PDF/paste, shared background, duplicate warning |
+| Contacts, meetings, follow-ups (T23) | Networking page | Contacts list & details, meeting log, follow-up queue, Tracker referral badge |
+| Career chat (T14) | Chat page | Budgeted context from the user's own data |
+| Home landing + theme (T25) | Home page | Sky/clouds theme applied app-wide |
 
-## Drafts
-- Cover letters: on the Drafts page, pick a saved job, choose tone (formal/warm) and length (short/standard), and generate a letter grounded ONLY in your confirmed profile and that posting. The letter is editable, saves to SQLite linked to the job, and downloads as `.txt` or `.docx`. The "Resume items this letter used" list shows what the letter leaned on.
-- Resume improvement suggestions land with task 13 (same page, second tab).
+## Documentation
 
-## Tracker
-- Shows a count per status (saved, applied, interviewing, offer, rejected, withdrawn) and lists your tracked jobs grouped by status, or filtered to one status.
-- On each job you can change the status, set the date you applied, edit notes, and remove it (with a confirmation step). Moving a job to "applied" for the first time fills in today's date unless you enter a different one.
-- A "Referral" badge appears on a job once the networking tracker (task 21) records a referral for it; until then nothing is shown.
-- Jobs get onto the tracker from the Jobs/Matches pages (their "save" buttons are separate tasks).
+- **[docs/setup.md](docs/setup.md)** — environment, secrets, sample data, running, testing
+- **[docs/architecture.md](docs/architecture.md)** — modules, data flow, database, Mermaid diagram
+- **[docs/models_and_apis.md](docs/models_and_apis.md)** — every model/API, where it's called, missing-key behavior
+- **docs/database.md** — schema and migrations detail
 
 ## Evaluation (task 15)
 - Fake eval data (5 resumes, 10 jobs, expected matches, 5 meeting notes) lives in `eval/data/`.
@@ -44,3 +65,7 @@ Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Dr
 ## Database
 - Create or upgrade: `python scripts/init_db.py` (path from `DATABASE_PATH`, default `data/careerpilot.db`)
 - Schema, migrations and data-access functions: see `docs/database.md`
+
+## Project status
+
+All core features merged to `main` (T01–T16, T22, T23, T25; T24 in review). See the task tracker (CareerPilot_Team_Task_Tracker) for delivery-phase status.
