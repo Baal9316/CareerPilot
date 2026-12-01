@@ -8,7 +8,7 @@ from pathlib import Path
 
 from careerpilot.config import load_settings
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -135,7 +135,8 @@ CREATE TABLE IF NOT EXISTS meetings (
         CHECK (meeting_type IN ('coffee_chat', 'informational_interview', 'event', 'other')),
     notes TEXT,
     summary TEXT,
-    outcome TEXT
+    outcome TEXT,
+    action_items_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS follow_ups (
@@ -145,7 +146,9 @@ CREATE TABLE IF NOT EXISTS follow_ups (
     due_date TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'open'
         CHECK (status IN ('open', 'sent', 'skipped')),
-    draft TEXT
+    draft TEXT,
+    draft_subject TEXT,
+    draft_body TEXT
 );
 
 CREATE INDEX IF NOT EXISTS ix_meetings_contact_id ON meetings(contact_id);
@@ -219,6 +222,11 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "CREATE INDEX IF NOT EXISTS ix_meetings_contact_id ON meetings(contact_id)",
         "CREATE INDEX IF NOT EXISTS ix_follow_ups_contact_id ON follow_ups(contact_id)",
         "CREATE INDEX IF NOT EXISTS ix_follow_ups_due_date ON follow_ups(due_date)",
+    ),
+    5: (
+        "ALTER TABLE meetings ADD COLUMN action_items_json TEXT",
+        "ALTER TABLE follow_ups ADD COLUMN draft_subject TEXT",
+        "ALTER TABLE follow_ups ADD COLUMN draft_body TEXT",
     ),
 }
 

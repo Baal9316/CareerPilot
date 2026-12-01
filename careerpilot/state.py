@@ -171,6 +171,34 @@ def clear_cover_letter() -> None:
         st.session_state.pop(key, None)
 
 
+# --- T24: meeting-insights draft in session ---------------------------------
+
+
+#: st.session_state key holding the AI-suggested read of one meeting as an
+#: editable dict (meeting_id, contact_id, summary, action_items, referral
+#: status, next step, follow-up date). Nothing is persisted until the user
+#: submits the editable form.
+MEETING_INSIGHTS_KEY = "meeting_insights"
+
+
+def get_meeting_insights() -> dict | None:
+    """Return the suggested meeting insights awaiting confirmation, or None."""
+    return st.session_state.get(MEETING_INSIGHTS_KEY)
+
+
+def set_meeting_insights(insights: dict | None) -> None:
+    """Remember the suggested insights for the editable form; None clears."""
+    if insights is None:
+        st.session_state.pop(MEETING_INSIGHTS_KEY, None)
+    else:
+        st.session_state[MEETING_INSIGHTS_KEY] = insights
+
+
+def clear_meeting_insights() -> None:
+    """Forget pending meeting insights (after save or when switching views)."""
+    st.session_state.pop(MEETING_INSIGHTS_KEY, None)
+
+
 # --- Tracker: two-step remove confirmation -------------------------------------
 
 

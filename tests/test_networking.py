@@ -207,7 +207,9 @@ def test_networking_page_tabs_filter_and_followup_queue(monkeypatch, tmp_path):
     assert draft_buttons, "Open draft button missing"
     draft_buttons[0].click().run()
     assert not at.exception, at.exception
-    assert followups.TASK24_PLACEHOLDER.split(" — ")[0] in body()
+    # T24 behavior: with a meeting logged but no LLM configured, "Open draft"
+    # reports the unconfigured error instead of the old placeholder.
+    assert any("not configured" in str(el.value) for el in at.error)
 
     # Search narrows the visible list (widget interactions last: tab panels
     # are only guaranteed fully rendered on the initial run).

@@ -38,25 +38,23 @@ _CARERPILOT_ENV_VARS = (
 
 @pytest.fixture(autouse=True)
 def _clean_careerpilot_env(monkeypatch):
-    """Remove every CareerPilot variable from the environment before each test."""
+    """Remove every CareerPilot variable from the environment before each test.
+
+    Also neutralizes a real ``.env`` file (setup step 3 creates one): tests
+    must be hermetic whether or not the developer has configured secrets —
+    otherwise the "unconfigured LLM" tests call a live endpoint.
+    """
     for name in _CARERPILOT_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
+    # Neutralize ONLY the repo-default ".env" (setup step 3 creates one) —
+    # tests that read their own explicit env file still work.
+    import careerpilot.config as config_module
 
+    _original_dotenv_values = config_module.dotenv_values
 
-@pytest.fixture
-def conn_factory(tmp_path):
-    """Yield a factory for isolated, initialized databases (networking tests)."""
-    created = []
+    def _no_repo_env(dotenv_path=None, *args, **kwargs):
+        if dotenv_path is None or str(dotenv_path) == ".env":
+            return {}
+        return _original_dotenv_values(dotenv_path, *args, **kwargs)
 
-    def factory():
-        from careerpilot.db import get_connection, init_db
-
-        path = str(tmp_path / f"db-{len(created)}.db")
-        init_db(path)
-        conn = get_connection(path)
-        created.append(conn)
-        return conn
-
-    yield factory
-    for conn in created:
-        conn.close()
+    monkeypatch.setattr(config_module, "dotenv_values", _no_repo_env)

@@ -38,6 +38,8 @@ Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Dr
 
 ## Networking
 - Contacts: import from a LinkedIn profile PDF or pasted text (never scraped), edit before saving, duplicate warning.
+- Meetings: log a meeting, then "Summarize with AI" — the LLM suggests a summary, action items, referral status, next step and a follow-up date, shown as editable suggestions that are saved only when you confirm.
+- Follow-ups: scheduled queue sorted by due date (overdue highlighted). "Open draft" generates an email in your chosen kind (thank-you, follow-up, referral request, check-in) grounded only in the meeting notes — a draft never claims a referral the notes don't mention. Edit subject/body, save to SQLite, and open it in your mail client via a `mailto:` link. Emails are never sent automatically; mark sent/skipped yourself.
 - Expand your network (task 25): the Networking → Expand network tab compares the companies behind your saved applications with your contacts. A company is a gap when you have no contact there — or contacts but no referral beyond "none" — and gaps are ranked by how actively you're pursuing each job (interviewing first). For each gap, "Suggest who to reach out to" asks the LLM for 2-3 kinds of people worth reaching (never naming real people) plus a connection message under 300 characters you can copy. With no saved jobs yet, the gaps come from your confirmed target roles instead.
 
 ## Evaluation (task 15)
