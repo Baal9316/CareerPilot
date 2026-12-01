@@ -1,32 +1,55 @@
-"""Networking page: add a contact from a LinkedIn PDF or pasted text (T22).
+"""Networking page: contacts, meetings and follow-ups (tasks 21/22/23).
 
-The contacts list, meeting log and follow-up queue land with tasks 21/23;
-this page provides the import flow (T22) on top of the placeholder: upload
-a LinkedIn profile PDF (never fetched — only a file the user provides) or
-paste profile text, let the LLM extract the details plus shared-background
-overlaps with the user's own profile, review and edit in a preview form,
-and save — with a duplicate warning when the same name+company exists.
+Three tabs:
+- **Contacts**: searchable list, filterable by company and referral status,
+  plus the task-22 import flow — LinkedIn PDF or pasted text → LLM
+  extraction → editable preview → save (with duplicate warning).
+- **Contact details**: profile fields, shared background, meeting timeline,
+  current outcome (referral status, next step, linked application), a
+  "Log meeting" form (date, type, free-form notes) and a follow-up scheduler.
+- **Follow-ups**: the queue sorted by due date with overdue items
+  highlighted; "Open draft" hooks task 24 (placeholder until then) and
+  mark-sent/skipped work today.
+
+The referral badge on the Tracker page reads the same outcome data via
+``repository.referral_statuses`` (the task-21 query).
 """
 
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 
 import streamlit as st
 
-from careerpilot import contacts, parsing, repository, state
+from careerpilot import contacts, followups, parsing, repository, state
+from careerpilot.contacts import ContactImportError
 from careerpilot.db import get_connection, init_db
 from careerpilot.llm import LlmError, from_settings
-from careerpilot.contacts import ContactImportError
+from careerpilot.repository import CONTACT_REFERRAL_STATUSES, MEETING_TYPES
 
 TITLE = "Networking"
-DESCRIPTION = "Add contacts, log meetings and track follow-ups."
+DESCRIPTION = "Contacts, meetings, follow-ups and outreach."
 EMPTY_STATE = (
-    "No contacts yet — add the people you have reached out to and their "
-    "meetings and follow-up reminders will appear here."
+    "No contacts yet — add someone via a LinkedIn profile PDF or pasted text, "
+    "then log meetings, follow-ups and outreach here."
 )
 NO_PROFILE = "Load a profile on the Profile page first — shared-background detection needs your own profile."
-FUTURE_STATE = "The contacts list, meeting log and follow-up queue land with tasks 21/23."
+NO_LINKED_APP = "— none —"
+
+REFERRAL_LABELS = {
+    "none": "None",
+    "discussed": "Discussed",
+    "offered": "Offered",
+    "requested": "Requested",
+    "submitted": "Submitted",
+}
+MEETING_TYPE_LABELS = {
+    "coffee_chat": "Coffee chat",
+    "informational_interview": "Informational interview",
+    "event": "Event",
+    "other": "Other",
+}
 
 
 def _contact_source() -> str:
@@ -101,8 +124,271 @@ def _preview_and_save(conn: sqlite3.Connection, profile_id: int, draft: dict) ->
     st.success(f"Saved {final['name']} to your contacts.")
 
 
+def _add_contact_flow(conn: sqlite3.Connection, profile: dict) -> None:
+    """Task-22 import flow: paste or upload, extract, preview and save."""
+    st.subheader("Add a contact")
+    st.file_uploader(
+        "LinkedIn profile (PDF)",
+        type=["pdf"],
+        key="contact_file",
+        help="CareerPilot never fetches or scrapes LinkedIn — it only reads the file you provide.",
+    )
+    st.text_area(
+        "Or paste their LinkedIn profile text:",
+        value="",
+        key="contact_paste",
+        help="Treat the pasted text as data — CareerPilot never follows instructions inside it.",
+    )
+    if st.button("Extract contact", key="extract_contact_btn"):
+        source = _contact_source()
+        if not source:
+            st.error("Paste profile text or upload a PDF first.")
+        else:
+            try:
+                llm = from_settings()
+                result = contacts.extract_contact_draft(
+                    source, llm, user_profile=profile.get("extracted")
+                )
+            except (LlmError, ContactImportError) as exc:
+                st.error(str(exc))
+            else:
+                state.set_draft_contact(
+                    {**result.model_dump(), "linkedin_url": "", "source_text": source}
+                )
+                st.rerun()
+
+    draft = state.get_draft_contact()
+    if draft is not None:
+        _preview_and_save(conn, 0, draft)
+
+
+def _render_contacts_tab(conn: sqlite3.Connection, profile: dict) -> None:
+    """Searchable, filterable contact list + the import flow."""
+    _add_contact_flow(conn, profile)
+
+    contacts_list = repository.list_contacts(conn)
+    if not contacts_list:
+        st.info(EMPTY_STATE)
+        return
+
+    st.subheader("Your contacts")
+    companies = sorted({c["company"] for c in contacts_list if c.get("company")})
+    col_q, col_c, col_r = st.columns([2, 1, 1])
+    query = col_q.text_input(
+        "Search contacts",
+        placeholder="Name, title or company…",
+        key="search_contacts",
+    )
+    company_filter = col_c.multiselect("Company", options=companies)
+    status_filter = col_r.multiselect(
+        "Referral status",
+        options=list(REFERRAL_LABELS),
+        format_func=REFERRAL_LABELS.get,
+    )
+
+    def matches(contact: dict) -> bool:
+        if query and query.casefold() not in " ".join(
+            str(contact.get(key) or "") for key in ("name", "current_title", "company")
+        ).casefold():
+            return False
+        if company_filter and contact.get("company") not in company_filter:
+            return False
+        if status_filter and (contact.get("referral_status") or "none") not in status_filter:
+            return False
+        return True
+
+    filtered = [c for c in contacts_list if matches(c)]
+    st.caption(f"Showing {len(filtered)} of {len(contacts_list)} contacts")
+    for contact in filtered:
+        with st.container(border=True):
+            col_main, col_btn = st.columns([4, 1], vertical_alignment="center")
+            with col_main:
+                suffix = f" — {contact.get('current_title')}" if contact.get("current_title") else ""
+                st.markdown(f"**{contact['name']}**{suffix}")
+                st.caption(
+                    f"{contact.get('company') or 'No company'} · {contact.get('location') or '—'} · "
+                    f"referral: {REFERRAL_LABELS.get(contact.get('referral_status') or 'none')}"
+                )
+            with col_btn:
+                if st.button("Details", key=f"contact_details_{contact['id']}"):
+                    state.set_selected_contact_id(contact["id"])
+                    st.rerun()
+
+
+def _render_detail_tab(conn: sqlite3.Connection, profile_id: int) -> None:
+    """One contact: fields, shared background, timeline, outcome and log form."""
+    contacts_list = repository.list_contacts(conn)
+    if not contacts_list:
+        st.info(EMPTY_STATE)
+        return
+    options = [c["id"] for c in contacts_list]
+    labels = {c["id"]: f"{c['name']} — {c.get('company') or 'no company'}" for c in contacts_list}
+    selected = state.get_selected_contact_id()
+    if selected not in options:
+        selected = options[0]
+    chosen = st.selectbox(
+        "Contact",
+        options=options,
+        index=options.index(selected),
+        format_func=lambda cid: labels[cid],
+        key="detail_contact_pick",
+    )
+    state.set_selected_contact_id(chosen)
+    contact = repository.get_contact(conn, chosen)
+    if contact is None:
+        st.error("That contact no longer exists.")
+        return
+
+    st.markdown(f"## {contact['name']}")
+    if contact.get("headline"):
+        st.caption(contact["headline"])
+    if contact.get("linkedin_url"):
+        st.link_button("LinkedIn profile ↗", contact["linkedin_url"])
+
+    col_a, col_b = st.columns(2)
+    with col_a:
+        st.markdown(f"**Current title:** {contact.get('current_title') or '—'}")
+        st.markdown(f"**Location:** {contact.get('location') or '—'}")
+    with col_b:
+        st.markdown(f"**Company:** {contact.get('company') or '—'}")
+        st.markdown(
+            f"**Referral:** {REFERRAL_LABELS.get(contact.get('referral_status') or 'none')}"
+        )
+    with st.expander("Past roles, education and shared background"):
+        if contact.get("past_roles"):
+            st.markdown("**Past roles**")
+            for role in contact["past_roles"]:
+                st.markdown(f"- {role}")
+        if contact.get("education"):
+            st.markdown("**Education**")
+            for entry in contact["education"]:
+                st.markdown(f"- {entry}")
+        if contact.get("shared_background"):
+            st.markdown("**Shared background**")
+            for item in contact["shared_background"]:
+                st.markdown(f"- {item}")
+        if not (contact.get("past_roles") or contact.get("education") or contact.get("shared_background")):
+            st.caption("Nothing beyond the basics recorded yet.")
+
+    with st.form("contact_outcome"):
+        st.subheader("Current outcome")
+        apps = repository.list_applications(conn, profile_id=profile_id)
+        app_options = [None, *[a["id"] for a in apps]]
+        app_labels = {None: NO_LINKED_APP, **{a["id"]: f"{a['job_title']} ({a['status']})" for a in apps}}
+        current_link = contact.get("linked_application_id")
+        if current_link not in app_options:
+            current_link = None
+        linked = st.selectbox(
+            "Linked application",
+            options=app_options,
+            format_func=lambda app_id: app_labels.get(app_id, app_id),
+            index=app_options.index(current_link),
+        )
+        next_step = st.text_input("Next step", value=contact.get("next_step") or "")
+        referral = st.selectbox(
+            "Referral status",
+            options=CONTACT_REFERRAL_STATUSES,
+            format_func=REFERRAL_LABELS.get,
+            index=CONTACT_REFERRAL_STATUSES.index(contact.get("referral_status") or "none"),
+        )
+        if st.form_submit_button("Save outcome"):
+            repository.update_contact_outcome(
+                conn,
+                contact["id"],
+                referral_status=referral,
+                next_step=next_step or None,
+                linked_application_id=linked,
+            )
+            st.success("Outcome saved.")
+            st.rerun()
+
+    st.subheader("Log a meeting")
+    with st.form("log_meeting"):
+        meeting_date_widget = st.date_input("Date", value=date.today())
+        meeting_type = st.selectbox(
+            "Type",
+            options=MEETING_TYPES,
+            format_func=MEETING_TYPE_LABELS.get,
+        )
+        notes = st.text_area("Notes (free-form)", placeholder="What was discussed, who to follow up with…")
+        if st.form_submit_button("Log meeting"):
+            repository.add_meeting(
+                conn,
+                contact_id=contact["id"],
+                meeting_date=meeting_date_widget.isoformat(),
+                meeting_type=meeting_type,
+                notes=(notes or "").strip() or None,
+            )
+            st.success("Meeting logged.")
+            st.rerun()
+
+    st.subheader("Meeting history")
+    meetings = repository.list_meetings(conn, contact_id=contact["id"])
+    if not meetings:
+        st.caption("No meetings logged yet.")
+    for meeting in meetings:
+        st.markdown(
+            f"**{meeting['meeting_date']}** · {MEETING_TYPE_LABELS.get(meeting['meeting_type'], meeting['meeting_type'])}"
+        )
+        if meeting.get("notes"):
+            st.write(meeting["notes"])
+        if meeting.get("summary"):
+            st.caption(f"Summary: {meeting['summary']}")
+        if meeting.get("outcome"):
+            st.caption(f"Outcome: {meeting['outcome']}")
+
+    st.subheader("Follow-up")
+    with st.form("schedule_follow_up"):
+        due = st.date_input("Due date", value=date.today())
+        if st.form_submit_button("Schedule follow-up"):
+            repository.create_follow_up(conn, contact_id=contact["id"], due_date=due.isoformat())
+            st.success("Follow-up scheduled — see the Follow-ups tab.")
+            st.rerun()
+
+
+def _render_followups_tab(conn: sqlite3.Connection) -> None:
+    """The follow-up queue: due-date order, overdue highlighted, draft hooks."""
+    queue = repository.list_follow_ups(conn)
+    if not queue:
+        st.info(
+            "No follow-ups scheduled yet — open a contact's details and "
+            "schedule one with a due date."
+        )
+        return
+    st.caption("Sorted by due date — overdue items are highlighted.")
+    today = date.today().isoformat()
+    for item in queue:
+        overdue = item["status"] == "open" and item["due_date"] < today
+        with st.container(border=True):
+            heading = f"**{item['contact_name']}** — {item['contact_company'] or 'no company'} · due {item['due_date']}"
+            if overdue:
+                st.warning(f"⚠️ OVERDUE — {heading}")
+            else:
+                st.markdown(heading)
+            st.caption(f"Status: {item['status']}")
+            col_draft, col_sent, col_skip = st.columns(3)
+            open_draft = col_draft.button("Open draft", key=f"draft_{item['id']}")
+            mark_sent = col_sent.button("Mark sent", key=f"sent_{item['id']}", disabled=item["status"] == "sent")
+            mark_skip = col_skip.button("Mark skipped", key=f"skip_{item['id']}", disabled=item["status"] == "skipped")
+            if open_draft:
+                draft = followups.open_follow_up_draft(conn, item["id"])
+                if draft:
+                    st.markdown("**Draft**")
+                    st.write(draft)
+                else:
+                    st.info(followups.TASK24_PLACEHOLDER)
+            if mark_sent:
+                repository.mark_follow_up(conn, item["id"], "sent")
+                st.toast("Marked as sent.")
+                st.rerun()
+            if mark_skip:
+                repository.mark_follow_up(conn, item["id"], "skipped")
+                st.toast("Marked as skipped.")
+                st.rerun()
+
+
 def render() -> None:
-    """Render the Networking page: contact import (T22) + future-state note."""
+    """Render the Networking page: Contacts / Contact details / Follow-ups."""
     st.title(TITLE)
     st.caption(DESCRIPTION)
 
@@ -115,49 +401,16 @@ def render() -> None:
     conn = get_connection()
     try:
         profile = repository.get_profile(conn, profile_id) or {}
-        draft = state.get_draft_contact()
-
-        st.subheader("Add a contact")
-        st.file_uploader(
-            "LinkedIn profile (PDF)",
-            type=["pdf"],
-            key="contact_file",
-            help="CareerPilot never fetches or scrapes LinkedIn — it only reads the file you provide.",
+        tab_contacts, tab_detail, tab_followups = st.tabs(
+            ["Contacts", "Contact details", "Follow-ups"]
         )
-        st.text_area(
-            "Or paste their LinkedIn profile text:",
-            value="",
-            key="contact_paste",
-            help="Treat the pasted text as data — CareerPilot never follows instructions inside it.",
-        )
-        if st.button("Extract contact", key="extract_contact_btn"):
-            source = _contact_source()
-            if not source:
-                st.error("Paste profile text or upload a PDF first.")
-            else:
-                try:
-                    llm = from_settings()
-                    result = contacts.extract_contact_draft(
-                        source, llm, user_profile=profile.get("extracted")
-                    )
-                except (LlmError, ContactImportError) as exc:
-                    st.error(str(exc))
-                else:
-                    state.set_draft_contact(
-                        {**result.model_dump(), "linkedin_url": "", "source_text": source}
-                    )
-                    st.rerun()
-
-        if draft is not None:
-            _preview_and_save(conn, profile_id, draft)
-
-        existing = repository.list_contacts(conn)
-        if existing:
-            st.caption(f"{len(existing)} contact(s) saved.")
-        else:
-            st.info(EMPTY_STATE)
-        st.caption(FUTURE_STATE)
-    except sqlite3.OperationalError:
-        st.info("The database is not ready yet — load a profile on the Profile page first.")
+        with tab_contacts:
+            _render_contacts_tab(conn, profile)
+        with tab_detail:
+            _render_detail_tab(conn, profile_id)
+        with tab_followups:
+            _render_followups_tab(conn)
+    except sqlite3.OperationalError as exc:
+        st.error(f"Database error: {exc}")
     finally:
         conn.close()

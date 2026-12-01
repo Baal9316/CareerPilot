@@ -8,7 +8,7 @@ import pymupdf
 from docx import Document
 from streamlit.testing.v1 import AppTest
 
-from careerpilot.db import get_connection
+from careerpilot.db import get_connection, init_db, SCHEMA_VERSION
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 APP = str(REPO_ROOT / "app.py")
@@ -254,5 +254,5 @@ def test_upload_upgrades_v1_database(monkeypatch, tmp_path):
         text = conn.execute("SELECT raw_resume_text FROM profiles WHERE id = 1").fetchone()[0]
     finally:
         conn.close()
-    assert version == 3
+    assert version == SCHEMA_VERSION
     assert "Hello Work" in text

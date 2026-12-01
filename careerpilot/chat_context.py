@@ -97,10 +97,14 @@ def _load_contacts(conn: sqlite3.Connection) -> list[dict]:
         return []
     latest_summaries: dict[int, str] = {}
     try:
+        meeting_columns = {
+            str(row["name"]) for row in conn.execute("PRAGMA table_info(meetings)")
+        }
+        date_expr = "meeting_date AS date" if "meeting_date" in meeting_columns else "date"
         meeting_rows = conn.execute(
-            "SELECT contact_id, date, summary FROM meetings "
+            f"SELECT contact_id, {date_expr}, summary FROM meetings "
             "WHERE summary IS NOT NULL AND summary != '' "
-            "ORDER BY contact_id, date DESC"
+            "ORDER BY contact_id, {0} DESC".format("meeting_date" if "meeting_date" in meeting_columns else "date")
         ).fetchall()
     except sqlite3.OperationalError:
         meeting_rows = []

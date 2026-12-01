@@ -56,8 +56,9 @@ def _make_db(tmp_path) -> tuple[sqlite3.Connection, int]:
         "VALUES (2, 'Morgan Chen', 'Recruiter', 'Skyline Health', 'none', '')"
     )
     conn.execute(
-        "INSERT INTO meetings (contact_id, date, summary, raw_notes, outcome) "
-        "VALUES (1, '2026-11-10', 'Met at the career fair; they love data people.', ?, 'discussed')",
+        "INSERT INTO meetings (contact_id, meeting_date, meeting_type, summary, notes, outcome) "
+        "VALUES (1, '2026-11-10', 'coffee_chat', "
+        "'Met at the career fair; they love data people.', ?, 'discussed')",
         (RAW_NOTES,),
     )
     conn.commit()
