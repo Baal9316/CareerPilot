@@ -487,12 +487,48 @@ def add_meeting(
 
 
 def list_meetings(conn: sqlite3.Connection, *, contact_id: int) -> list[dict[str, Any]]:
-    """A contact's meetings, newest first."""
+    """A contact's meetings, newest first, with ``action_items`` decoded."""
     rows = conn.execute(
         "SELECT * FROM meetings WHERE contact_id = ? ORDER BY meeting_date DESC, id DESC",
         (contact_id,),
     ).fetchall()
-    return [dict(row) for row in rows]
+    return [_meeting_row(row) for row in rows]
+
+
+def _meeting_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    """Turn a meetings row into a dict with ``action_items`` decoded from JSON."""
+    if row is None:
+        return None
+    data = dict(row)
+    raw = data.pop("action_items_json", None)
+    data["action_items"] = json.loads(raw) if raw else []
+    return data
+
+
+def update_meeting_insights(
+    conn: sqlite3.Connection,
+    meeting_id: int,
+    *,
+    summary: str | None = None,
+    action_items: list[str] | None = None,
+    outcome: str | None = None,
+) -> bool:
+    """Save confirmed meeting insights (summary, action items, outcome)."""
+    values: dict[str, Any] = {}
+    if summary is not None:
+        values["summary"] = summary
+    if action_items is not None:
+        values["action_items_json"] = json.dumps(action_items)
+    if outcome is not None:
+        values["outcome"] = outcome
+    if not values:
+        return False
+    assignments = ", ".join(f"{column} = ?" for column in values)
+    cursor = conn.execute(
+        f"UPDATE meetings SET {assignments} WHERE id = ?", (*values.values(), meeting_id)
+    )
+    conn.commit()
+    return cursor.rowcount > 0
 
 
 # --- follow-ups ---------------------------------------------------------------
@@ -532,9 +568,21 @@ def list_follow_ups(conn: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def set_follow_up_draft(conn: sqlite3.Connection, follow_up_id: int, draft: str) -> bool:
-    """Store the drafted follow-up email (task 24 writes here). Returns True when updated."""
+    """Store the drafted follow-up email (legacy single-text column). Returns True when updated."""
     cursor = conn.execute(
         "UPDATE follow_ups SET draft = ? WHERE id = ?", (draft, follow_up_id)
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def set_follow_up_email(
+    conn: sqlite3.Connection, follow_up_id: int, *, subject: str, body: str
+) -> bool:
+    """Store a drafted follow-up email as subject + body. Returns True when updated."""
+    cursor = conn.execute(
+        "UPDATE follow_ups SET draft_subject = ?, draft_body = ? WHERE id = ?",
+        (subject, body, follow_up_id),
     )
     conn.commit()
     return cursor.rowcount > 0
