@@ -36,6 +36,11 @@ Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Dr
 - A "Referral" badge appears on a job once the networking tracker (task 21) records a referral for it; until then nothing is shown.
 - Jobs get onto the tracker from the Jobs/Matches pages (their "save" buttons are separate tasks).
 
+## Networking
+- Contacts: import from a LinkedIn profile PDF or pasted text (never scraped), edit before saving, duplicate warning.
+- Meetings: log a meeting, then "Summarize with AI" — the LLM suggests a summary, action items, referral status, next step and a follow-up date, shown as editable suggestions that are saved only when you confirm.
+- Follow-ups: scheduled queue sorted by due date (overdue highlighted). "Open draft" generates an email in your chosen kind (thank-you, follow-up, referral request, check-in) grounded only in the meeting notes — a draft never claims a referral the notes don't mention. Edit subject/body, save to SQLite, and open it in your mail client via a `mailto:` link. Emails are never sent automatically; mark sent/skipped yourself.
+
 ## Evaluation (task 15)
 - Fake eval data (5 resumes, 10 jobs, expected matches, 5 meeting notes) lives in `eval/data/`.
 - `python eval/run_eval.py` runs matching, cover letters, resume suggestions, meeting summaries and follow-up emails on it and writes `eval/reports/eval_report.md`: match-ranking agreement, possible invented facts, referral-status accuracy and action-item recall. Needs `LLM_*` in `.env`; `--offline` runs the keyword matcher only.
