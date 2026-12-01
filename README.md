@@ -36,6 +36,10 @@ Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Dr
 - A "Referral" badge appears on a job once the networking tracker (task 21) records a referral for it; until then nothing is shown.
 - Jobs get onto the tracker from the Jobs/Matches pages (their "save" buttons are separate tasks).
 
+## Networking
+- Contacts: import from a LinkedIn profile PDF or pasted text (never scraped), edit before saving, duplicate warning.
+- Expand your network (task 25): the Networking → Expand network tab compares the companies behind your saved applications with your contacts. A company is a gap when you have no contact there — or contacts but no referral beyond "none" — and gaps are ranked by how actively you're pursuing each job (interviewing first). For each gap, "Suggest who to reach out to" asks the LLM for 2-3 kinds of people worth reaching (never naming real people) plus a connection message under 300 characters you can copy. With no saved jobs yet, the gaps come from your confirmed target roles instead.
+
 ## Evaluation (task 15)
 - Fake eval data (5 resumes, 10 jobs, expected matches, 5 meeting notes) lives in `eval/data/`.
 - `python eval/run_eval.py` runs matching, cover letters, resume suggestions, meeting summaries and follow-up emails on it and writes `eval/reports/eval_report.md`: match-ranking agreement, possible invented facts, referral-status accuracy and action-item recall. Needs `LLM_*` in `.env`; `--offline` runs the keyword matcher only.
