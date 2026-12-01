@@ -2,6 +2,20 @@
 
 import pytest
 
+from careerpilot.db import get_connection, init_db
+
+
+@pytest.fixture
+def conn_factory(tmp_path_factory):
+    """Build an open SQLite connection on a fresh tmp database per request."""
+
+    def _factory():
+        db_path = tmp_path_factory.mktemp("db") / "test.db"
+        init_db(db_path)
+        return get_connection(db_path)
+
+    return _factory
+
 _CARERPILOT_ENV_VARS = (
     "LLM_BASE_URL",
     "LLM_MODEL",
