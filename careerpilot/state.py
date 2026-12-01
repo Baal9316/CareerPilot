@@ -275,3 +275,27 @@ def set_selected_contact_id(contact_id: int | None) -> None:
         st.session_state.pop(SELECTED_CONTACT_KEY, None)
     else:
         st.session_state[SELECTED_CONTACT_KEY] = contact_id
+
+
+# --- Profile page: "Build profile with AI" in progress -------------------------
+
+
+#: st.session_state key set when the user clicks "Build profile with AI";
+#: while it is set the button is disabled so a second click cannot restart
+#: the (slow) build.
+PROFILE_BUILD_KEY = "profile_build_requested"
+
+
+def request_profile_build() -> None:
+    """on_click callback for the build button: mark a build as requested."""
+    st.session_state[PROFILE_BUILD_KEY] = True
+
+
+def is_profile_build_requested() -> bool:
+    """True from the click until the build finishes (or is interrupted)."""
+    return bool(st.session_state.get(PROFILE_BUILD_KEY))
+
+
+def clear_profile_build() -> None:
+    """Re-enable the build button."""
+    st.session_state.pop(PROFILE_BUILD_KEY, None)
