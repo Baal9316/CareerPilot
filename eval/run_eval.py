@@ -329,7 +329,8 @@ def build_report(results: dict) -> str:
         "- **Match ranking** sorts each resume's 10 job scores (ties broken by job id) and compares with the "
         "human-expected best matches in `eval/data/expected_matches.json`.",
         "- **Meeting notes** use eval-only reference prompts (`eval/reference_networking.py`) through the app's "
-        "shared LLM client, because the app's meeting-summary and follow-up features (tasks 21/23) are not built yet.",
+        "shared LLM client; the app's own meeting-summary and follow-up features are covered by their unit "
+        "tests, and this fixed reference prompt keeps the eval independent of app refactors.",
         "- The checker ignores ordinary sentence openers, generic job-search abbreviations (JD, ATS, KPI) and "
         "month names whose abbreviation or date is in the source; everything else unfamiliar is listed.",
         "- Raw AI answers are saved next to this report (`.json`); `python eval/run_eval.py --rescore <file>.json` "

@@ -53,6 +53,10 @@ htmlcov/
 # Uploaded user data
 data/uploads/
 
+# Generated eval reports (run_eval.py artifacts; the .gitkeep stays)
+eval/reports/*
+!eval/reports/.gitkeep
+
 # IDE / OS
 .idea/
 .vscode/
