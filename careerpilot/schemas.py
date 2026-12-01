@@ -79,3 +79,83 @@ class TargetRoleSet(BaseModel):
         if not 3 <= len(value) <= 5:
             raise ValueError(f"must contain between 3 and 5 roles, got {len(value)}")
         return value
+
+
+class CoverLetterDraft(BaseModel):
+    """One cover letter plus the resume items it actually used (T12).
+
+    ``used_resume_items`` is the LLM's own account of which profile facts
+    the letter leans on, shown back to the user after generation.
+    """
+
+    letter: str
+    used_resume_items: list[str] = Field(default_factory=list)
+
+
+#: Referral statuses the app and the contacts table understand. The LLM is
+#: asked to suggest one; anything else is normalized to 'none' (defensive).
+REFERRAL_STATUSES = ("none", "discussed", "offered", "requested", "submitted")
+
+
+class MeetingInsights(BaseModel):
+    """Suggested read on one meeting, editable before anything is saved (T24).
+
+    Produced from the meeting notes plus the contact's name/title/company —
+    nothing else. ``suggested_referral_status`` is forced to ``'none'`` when
+    the notes never mention a referral, even if the model suggested one.
+    """
+
+    summary: str
+    action_items: list[str] = Field(default_factory=list)
+    suggested_referral_status: str = "none"
+    suggested_next_step: str = ""
+    suggested_follow_up_date: str = ""
+
+    @field_validator("suggested_referral_status")
+    @classmethod
+    def _referral_status(cls, value: str) -> str:
+        if value not in REFERRAL_STATUSES:
+            return "none"
+        return value
+
+
+class FollowUpDraft(BaseModel):
+    """One follow-up email (subject + body) grounded in meeting notes."""
+
+    subject: str
+    body: str
+
+
+#: Hard cap for the network connection message (brief: under 300 characters).
+CONNECTION_MESSAGE_LIMIT = 300
+
+
+class PersonKind(BaseModel):
+    """One kind of person worth reaching (a role type, never a named individual)."""
+
+    kind: str
+    why: str = ""
+
+
+class ExpansionSuggestions(BaseModel):
+    """Network-expansion suggestions for one gap (T25 brief)."""
+
+    people: list[PersonKind]
+    connection_message: str = ""
+
+    @field_validator("people")
+    @classmethod
+    def _people_count(cls, value: list[PersonKind]) -> list[PersonKind]:
+        if not 2 <= len(value) <= 3:
+            raise ValueError(f"must suggest between 2 and 3 kinds of people, got {len(value)}")
+        return value
+
+    @field_validator("connection_message")
+    @classmethod
+    def _message_length(cls, value: str) -> str:
+        if len(value) > CONNECTION_MESSAGE_LIMIT:
+            raise ValueError(
+                f"connection message must be under {CONNECTION_MESSAGE_LIMIT} "
+                f"characters, got {len(value)}"
+            )
+        return value

@@ -237,3 +237,67 @@ def test_complete_json_retries_blank_string_once():
     client = LlmClient(openai_client=sequenced, settings=settings)
     assert client.complete_json([{"role": "user", "content": "hi"}]) == "{}"
     assert len(sequenced.calls) == 2
+
+# --- validated_json retry semantics --------------------------------------------
+
+from collections import deque
+
+from pydantic import BaseModel, ValidationError
+
+from careerpilot.llm import validated_json
+
+
+class _EchoModel(BaseModel):
+    ok: bool
+
+
+class _SeqLlm:
+    """Duck-typed llm returning/raising from a queue; records every call."""
+
+    def __init__(self, *responses):
+        self.responses = deque(responses)
+        self.calls = []
+
+    def complete_json(self, messages, *, max_tokens=4096):
+        self.calls.append(list(messages))
+        item = self.responses.popleft()
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def test_validated_json_retries_validation_error_with_feedback():
+    llm = _SeqLlm("not json", '{"ok": true}')
+    result = validated_json(_EchoModel, llm, [{"role": "user", "content": "x"}])
+    assert result.ok is True
+    assert len(llm.calls) == 2
+    retry_content = " ".join(str(m.get("content", "")) for m in llm.calls[1])
+    assert "failed validation" in retry_content  # wording pinned by matching tests
+
+
+def test_validated_json_retries_llm_error_with_generic_message():
+    """An LlmError (empty/unparseable output) gets one retry; the message
+    must not claim 'failed validation' for a non-validation error."""
+    llm = _SeqLlm(LlmError("empty response"), '{"ok": true}')
+    result = validated_json(_EchoModel, llm, [{"role": "user", "content": "x"}])
+    assert result.ok is True
+    assert len(llm.calls) == 2
+    retry_content = " ".join(str(m.get("content", "")) for m in llm.calls[1])
+    assert "failed validation" not in retry_content
+
+
+def test_validated_json_does_not_retry_transport_errors():
+    """A transport error is terminal — no misleading retry prompt."""
+    import httpx
+
+    llm = _SeqLlm(httpx.TimeoutException("request timed out"))
+    with pytest.raises(httpx.TimeoutException):
+        validated_json(_EchoModel, llm, [{"role": "user", "content": "x"}])
+    assert len(llm.calls) == 1
+
+
+def test_validated_json_second_failure_propagates():
+    llm = _SeqLlm("bad", "still bad")
+    with pytest.raises(ValidationError):
+        validated_json(_EchoModel, llm, [{"role": "user", "content": "x"}])
+    assert len(llm.calls) == 2

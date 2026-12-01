@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 
 from careerpilot.config import load_settings
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 5
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS schema_version (
@@ -97,9 +98,62 @@ CREATE TABLE IF NOT EXISTS generated_documents (
     model TEXT
 );
 
--- Networking tables (task 21) are added by a future migration. They link to
--- jobs through a nullable job_id REFERENCES jobs(id) ON DELETE SET NULL, so a
--- contact or referral outlives a deleted posting.
+-- Networking tables (tasks 21/22/23). The contacts table is schema v3;
+-- schema v4 adds the outcome fields (referral status, next step, linked
+-- application), the meeting log and the follow-up queue. Task 22 writes
+-- contacts (import flow); tasks 23/25 read meetings/outcomes/follow-ups.
+-- past_roles/education/shared_background are JSON columns populated by the
+-- contact-import extraction.
+
+CREATE TABLE IF NOT EXISTS contacts (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    name TEXT NOT NULL,
+    headline TEXT,
+    current_title TEXT,
+    company TEXT,
+    location TEXT,
+    linkedin_url TEXT,
+    past_roles_json TEXT,
+    education_json TEXT,
+    shared_background_json TEXT,
+    source_text TEXT,
+    referral_status TEXT DEFAULT 'none',
+    next_step TEXT,
+    linked_application_id INTEGER REFERENCES applications(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS ix_contacts_company ON contacts(company);
+CREATE INDEX IF NOT EXISTS ix_contacts_name ON contacts(name);
+
+CREATE TABLE IF NOT EXISTS meetings (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    meeting_date TEXT NOT NULL,
+    meeting_type TEXT NOT NULL
+        CHECK (meeting_type IN ('coffee_chat', 'informational_interview', 'event', 'other')),
+    notes TEXT,
+    summary TEXT,
+    outcome TEXT,
+    action_items_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS follow_ups (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    due_date TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'sent', 'skipped')),
+    draft TEXT,
+    draft_subject TEXT,
+    draft_body TEXT
+);
+
+CREATE INDEX IF NOT EXISTS ix_meetings_contact_id ON meetings(contact_id);
+CREATE INDEX IF NOT EXISTS ix_follow_ups_contact_id ON follow_ups(contact_id);
+CREATE INDEX IF NOT EXISTS ix_follow_ups_due_date ON follow_ups(due_date);
 
 -- Foreign-key indexes.
 CREATE INDEX IF NOT EXISTS ix_resumes_profile_id ON resumes(profile_id);
@@ -124,6 +178,56 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "ALTER TABLE profiles ADD COLUMN target_roles_json TEXT",
         "ALTER TABLE jobs ADD COLUMN remote INTEGER NOT NULL DEFAULT 0 CHECK (remote IN (0, 1))",
     ),
+    3: (
+        "CREATE TABLE IF NOT EXISTS contacts ("
+        " id INTEGER PRIMARY KEY,"
+        " created_at TEXT DEFAULT CURRENT_TIMESTAMP,"
+        " name TEXT NOT NULL,"
+        " headline TEXT,"
+        " current_title TEXT,"
+        " company TEXT,"
+        " location TEXT,"
+        " linkedin_url TEXT,"
+        " past_roles_json TEXT,"
+        " education_json TEXT,"
+        " shared_background_json TEXT,"
+        " source_text TEXT"
+        ")",
+        "CREATE INDEX IF NOT EXISTS ix_contacts_company ON contacts(company)",
+        "CREATE INDEX IF NOT EXISTS ix_contacts_name ON contacts(name)",
+    ),
+    4: (
+        "ALTER TABLE contacts ADD COLUMN referral_status TEXT DEFAULT 'none'",
+        "ALTER TABLE contacts ADD COLUMN next_step TEXT",
+        "ALTER TABLE contacts ADD COLUMN linked_application_id INTEGER "
+        "REFERENCES applications(id) ON DELETE SET NULL",
+        "CREATE TABLE IF NOT EXISTS meetings ("
+        " id INTEGER PRIMARY KEY,"
+        " created_at TEXT DEFAULT CURRENT_TIMESTAMP,"
+        " contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,"
+        " meeting_date TEXT NOT NULL,"
+        " meeting_type TEXT NOT NULL"
+        " CHECK (meeting_type IN ('coffee_chat', 'informational_interview', 'event', 'other')),"
+        " notes TEXT,"
+        " summary TEXT,"
+        " outcome TEXT)",
+        "CREATE TABLE IF NOT EXISTS follow_ups ("
+        " id INTEGER PRIMARY KEY,"
+        " created_at TEXT DEFAULT CURRENT_TIMESTAMP,"
+        " contact_id INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,"
+        " due_date TEXT NOT NULL,"
+        " status TEXT NOT NULL DEFAULT 'open'"
+        " CHECK (status IN ('open', 'sent', 'skipped')),"
+        " draft TEXT)",
+        "CREATE INDEX IF NOT EXISTS ix_meetings_contact_id ON meetings(contact_id)",
+        "CREATE INDEX IF NOT EXISTS ix_follow_ups_contact_id ON follow_ups(contact_id)",
+        "CREATE INDEX IF NOT EXISTS ix_follow_ups_due_date ON follow_ups(due_date)",
+    ),
+    5: (
+        "ALTER TABLE meetings ADD COLUMN action_items_json TEXT",
+        "ALTER TABLE follow_ups ADD COLUMN draft_subject TEXT",
+        "ALTER TABLE follow_ups ADD COLUMN draft_body TEXT",
+    ),
 }
 
 
@@ -145,6 +249,24 @@ def get_connection(path: str | Path | None = None) -> sqlite3.Connection:
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
+
+
+def _migration_column_exists(connection: sqlite3.Connection, statement: str) -> bool:
+    """True when an ALTER ADD COLUMN migration targets an existing column.
+
+    Fresh databases get the full SCHEMA_SQL (including the new columns), so
+    replaying ALTERs from the migration list would fail with "duplicate
+    column name". Column existence is checked via PRAGMA table_info.
+    """
+    match = re.match(r"^ALTER TABLE (\w+) ADD COLUMN (\w+)", statement.strip())
+    if not match:
+        return False
+    table, column = match.groups()
+    try:
+        columns = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+    except sqlite3.OperationalError:
+        return False
+    return column in columns
 
 
 def get_schema_version(connection: sqlite3.Connection) -> int:
@@ -185,6 +307,8 @@ def init_db(path: str | Path | None = None) -> Path:
         if not is_fresh:
             for version in range(current + 1, SCHEMA_VERSION + 1):
                 for statement in MIGRATIONS.get(version, ()):
+                    if _migration_column_exists(connection, statement):
+                        continue
                     connection.execute(statement)
         connection.execute(
             "INSERT OR IGNORE INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,)

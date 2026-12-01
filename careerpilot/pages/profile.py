@@ -137,6 +137,7 @@ def _linkedin_from_session() -> str:
 def _run_build(profile_id: int) -> None:
     """Build the profile with the LLM and store it (draft + persisted)."""
     conn = get_connection()
+    progress = None
     try:
         profile = repository.get_profile(conn, profile_id)
         resume_text = (profile or {}).get("raw_resume_text") or ""
@@ -145,11 +146,20 @@ def _run_build(profile_id: int) -> None:
             return
         linkedin_text = _linkedin_from_session()
         llm = from_settings()
-        built = profiling.build_profile(resume_text, llm, linkedin_text=linkedin_text or None)
+        progress = st.progress(0.0, text="Starting… building a profile usually takes 1–3 minutes.")
+
+        def on_step(label: str, done: float) -> None:
+            progress.progress(done, text=f"{label}…" if done < 1 else "Done")
+
+        built = profiling.build_profile(
+            resume_text, llm, linkedin_text=linkedin_text or None, on_step=on_step
+        )
     except (LlmError, ProfileBuildError) as exc:
         st.error(str(exc))
         return
     finally:
+        if progress is not None:
+            progress.empty()  # never leave a half-full bar behind
         conn.close()
 
     conn = get_connection()
@@ -396,8 +406,19 @@ def render() -> None:
         _linkedin_widgets()
     else:
         st.caption("Built from your resume and LinkedIn. Edit anything, then save.")
-    if st.button("Build profile with AI", key="build_profile_btn"):
-        _run_build(profile_id)
+    # The click only records the request (on_click); the build then runs with
+    # the button shown disabled, so a second click cannot restart it. If the
+    # run is interrupted (e.g. another widget is used), `finally` re-enables it.
+    button_slot = st.empty()
+    if state.is_profile_build_requested():
+        button_slot.button("Building your profile…", key="build_profile_btn_busy", disabled=True)
+        try:
+            _run_build(profile_id)
+        finally:
+            state.clear_profile_build()
+    button_slot.button(
+        "Build profile with AI", key="build_profile_btn", on_click=state.request_profile_build
+    )
     # Re-read after the build: a successful build must show the editable
     # form on the very same run, not on the next interaction.
     if state.get_draft_profile() is not None:

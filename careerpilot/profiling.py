@@ -23,11 +23,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from careerpilot.llm import LlmError, chat_messages
+from careerpilot.llm import LlmError, chat_messages, validated_json
 from careerpilot.schemas import Education, Experience, ProfileExtract, TargetRole, TargetRoleSet
 
 __all__ = [
@@ -112,32 +113,11 @@ def _roles_prompt(profile: ProfileExtract) -> str:
 def _json_model(model_type: type[BaseModel], llm: Any, messages: list[dict], *, max_tokens: int = 4096) -> BaseModel:
     """Call *llm* and validate against *model_type*, retrying once.
 
-    On an invalid first response the error is fed back to the model as a
-    correction request; a second failure raises :class:`ProfileBuildError`.
+    Delegates to :func:`careerpilot.llm.validated_json` (the shared retry
+    helper); a second failure raises :class:`ProfileBuildError`.
     """
-    raw: str | None = None
-    first_error: Exception | None = None
     try:
-        raw = llm.complete_json(messages, max_tokens=max_tokens)
-        return model_type.model_validate_json(raw)
-    except (LlmError, ValidationError) as exc:
-        first_error = exc
-
-    retry_messages = list(messages)
-    if raw is not None:
-        retry_messages.append({"role": "assistant", "content": raw})
-    retry_messages.append(
-        {
-            "role": "user",
-            "content": (
-                "Your previous response failed validation with this error: "
-                f"{first_error}\nReturn corrected JSON matching the schema exactly."
-            ),
-        }
-    )
-    try:
-        raw = llm.complete_json(retry_messages, max_tokens=max_tokens)
-        return model_type.model_validate_json(raw)
+        return validated_json(model_type, llm, messages, max_tokens=max_tokens)
     except (LlmError, ValidationError) as exc:
         raise ProfileBuildError(
             f"The LLM returned an invalid response after one retry: {exc}"
@@ -308,8 +288,14 @@ def build_profile(
     resume_text: str,
     llm: Any,
     linkedin_text: str | None = None,
+    *,
+    on_step: Callable[[str, float], None] | None = None,
 ) -> BuiltProfile:
     """Build the full profile: extract, merge, infer roles.
+
+    *on_step*, when given, is called before each slow step with a short
+    label and the share of the work done so far (0..1), and with
+    ``("Done", 1.0)`` at the end, so the page can show a progress bar.
 
     Raises :class:`ProfileBuildError` when the LLM cannot produce valid
     output (after the one retry). Callers (the Profile page) surface the
@@ -317,10 +303,20 @@ def build_profile(
     """
     if not resume_text or not resume_text.strip():
         raise ProfileBuildError("The resume text is empty — nothing to build a profile from.")
+    has_linkedin = bool(linkedin_text and linkedin_text.strip())
+
+    def step(label: str, done: float) -> None:
+        if on_step is not None:
+            on_step(label, done)
+
+    step("Reading your resume", 0.05)
     resume = extract_profile(resume_text, llm, source="resume")
     linkedin = None
-    if linkedin_text and linkedin_text.strip():
+    if has_linkedin:
+        step("Reading your LinkedIn profile", 0.35)
         linkedin = extract_profile(linkedin_text, llm, source="LinkedIn")
     merged, mismatches = merge_profiles(resume, linkedin)
+    step("Inferring target roles", 0.65 if has_linkedin else 0.5)
     roles = infer_target_roles(merged, llm)
+    step("Done", 1.0)
     return BuiltProfile(profile=merged, target_roles=roles, mismatches=mismatches)

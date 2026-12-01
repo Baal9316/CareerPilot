@@ -10,6 +10,7 @@ from careerpilot import jobdata, llm, matching, repository, state
 from careerpilot.config import load_settings
 from careerpilot.db import get_connection
 from careerpilot.llm import LlmError
+from careerpilot.ui_text import md_safe
 
 TITLE = "Matches"
 DESCRIPTION = "See how well your resume matches each job, with an explanation."
@@ -93,12 +94,12 @@ def render() -> None:
     st.progress(result.score / 100)
 
     st.subheader("Matching qualifications")
-    st.write(", ".join(result.matched_skills) if result.matched_skills else "None found yet.")
+    st.markdown(md_safe(", ".join(result.matched_skills) if result.matched_skills else "None found yet."))
     st.subheader("Missing skills")
-    st.write(", ".join(result.missing_skills) if result.missing_skills else "None — great fit!")
+    st.markdown(md_safe(", ".join(result.missing_skills) if result.missing_skills else "None — great fit!"))
 
     st.subheader("Why this score?")
-    st.write(result.explanation)
+    st.markdown(md_safe(result.explanation))
 
     reviewer = "the LLM (Qwen3.6-35B-A3B)" if result.source == "llm" else "an automated keyword estimate"
     st.caption(f"Advisory estimate produced by {reviewer}. Scores and AI drafts are advisory — review before use.")

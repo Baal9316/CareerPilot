@@ -8,6 +8,7 @@ from careerpilot.config import Settings, load_settings
 
 
 def test_loads_from_environment(monkeypatch):
+    monkeypatch.delenv("DATABASE_PATH", raising=False)  # conftest defaults it to a tmp db
     monkeypatch.setenv("LLM_BASE_URL", "http://dobolyi.com:9001/v1")
     monkeypatch.setenv("LLM_MODEL", "cyankiwi/Qwen3.6-35B-A3B-AWQ-4bit")
     monkeypatch.setenv("LLM_API_KEY", "test-key-123")

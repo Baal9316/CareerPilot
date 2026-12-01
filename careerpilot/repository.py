@@ -71,13 +71,15 @@ def create_profile(
     raw_resume_text: str | None = None,
     raw_linkedin_text: str | None = None,
     extracted: dict | None = None,
-    target_roles: list[str] | None = None,
+    target_roles: list[str] | list[dict] | None = None,
     **fields: Any,
 ) -> int:
     """Insert a profile and return its id.
 
-    ``extracted`` and ``target_roles`` are stored as JSON. Other keyword
-    arguments must be profile columns (``name``, ``email``, ...).
+    ``extracted`` and ``target_roles`` are stored as JSON. ``target_roles``
+    is either the raw titles (list of str) or the confirmed role dicts from
+    the profile task (``{title, seniority, industries, evidence}``). Other
+    keyword arguments must be profile columns (``name``, ``email``, ...).
     """
     unknown = set(fields) - set(_PROFILE_TEXT_FIELDS)
     if unknown:
@@ -308,14 +310,313 @@ def count_applications_by_status(conn: sqlite3.Connection, *, profile_id: int) -
     return counts
 
 
+# --- networking (tasks 21/22/23) -------------------------------------------
+
+
+CONTACT_REFERRAL_STATUSES = ("none", "discussed", "offered", "requested", "submitted")
+MEETING_TYPES = ("coffee_chat", "informational_interview", "event", "other")
+FOLLOW_UP_STATUSES = ("open", "sent", "skipped")
+
+_CONTACT_JSON_FIELDS = {
+    "past_roles": "past_roles_json",
+    "education": "education_json",
+    "shared_background": "shared_background_json",
+}
+_CONTACT_TEXT_FIELDS = (
+    "name",
+    "headline",
+    "current_title",
+    "company",
+    "location",
+    "linkedin_url",
+    "source_text",
+)
+
+
+def _contact_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    """Turn a contacts row into a dict with JSON columns decoded."""
+    if row is None:
+        return None
+    data = dict(row)
+    for key, column in _CONTACT_JSON_FIELDS.items():
+        raw = data.pop(column)
+        data[key] = json.loads(raw) if raw else []
+    return data
+
+
+def create_contact(
+    conn: sqlite3.Connection,
+    *,
+    name: str,
+    headline: str | None = None,
+    current_title: str | None = None,
+    company: str | None = None,
+    location: str | None = None,
+    linkedin_url: str | None = None,
+    past_roles: list[str] | None = None,
+    education: list[str] | None = None,
+    shared_background: list[str] | None = None,
+    source_text: str | None = None,
+    referral_status: str = "none",
+    next_step: str | None = None,
+    linked_application_id: int | None = None,
+) -> int:
+    """Insert a contact and return its id.
+
+    ``past_roles``, ``education`` and ``shared_background`` are stored as
+    JSON. ``referral_status`` must be one of :data:`CONTACT_REFERRAL_STATUSES`.
+    """
+    if not (name or "").strip():
+        raise ValueError("A contact needs a name")
+    if referral_status not in CONTACT_REFERRAL_STATUSES:
+        raise ValueError(
+            f"Unknown referral status {referral_status!r}; expected one of "
+            f"{CONTACT_REFERRAL_STATUSES}"
+        )
+    values: dict[str, Any] = {
+        "name": name.strip(),
+        "headline": headline,
+        "current_title": current_title,
+        "company": company,
+        "location": location,
+        "linkedin_url": linkedin_url,
+        "referral_status": referral_status,
+        "next_step": next_step,
+        "linked_application_id": linked_application_id,
+        "source_text": source_text,
+    }
+    for key, column in _CONTACT_JSON_FIELDS.items():
+        value = {"past_roles": past_roles, "education": education, "shared_background": shared_background}[key]
+        values[column] = json.dumps(list(value)) if value is not None else None
+    columns = ", ".join(values)
+    placeholders = ", ".join("?" for _ in values)
+    cursor = conn.execute(
+        f"INSERT INTO contacts ({columns}) VALUES ({placeholders})", tuple(values.values())
+    )
+    conn.commit()
+    row_id = cursor.lastrowid
+    if row_id is None:
+        raise RuntimeError("create_contact: INSERT did not return a row id")
+    return row_id
+
+
+def get_contact(conn: sqlite3.Connection, contact_id: int) -> dict[str, Any] | None:
+    """Return one contact with JSON fields decoded, or None."""
+    row = conn.execute("SELECT * FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+    return _contact_row(row)
+
+
+def list_contacts(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Return all contacts sorted by name (case-insensitive)."""
+    rows = conn.execute(
+        "SELECT * FROM contacts ORDER BY name COLLATE NOCASE, id"
+    ).fetchall()
+    return [row for row in (_contact_row(r) for r in rows) if row is not None]
+
+
+def find_contact_by_name_and_company(
+    conn: sqlite3.Connection, name: str, company: str
+) -> dict[str, Any] | None:
+    """One contact with the same name AND company (case-insensitive), or None."""
+    row = conn.execute(
+        "SELECT * FROM contacts WHERE name = ? COLLATE NOCASE "
+        "AND company = ? COLLATE NOCASE LIMIT 1",
+        (name.strip(), (company or "").strip()),
+    ).fetchone()
+    return _contact_row(row)
+
+
+def update_contact_outcome(
+    conn: sqlite3.Connection,
+    contact_id: int,
+    *,
+    referral_status: str | None = None,
+    next_step: str | None = None,
+    linked_application_id: int | None = None,
+) -> bool:
+    """Update a contact's outcome fields (only the provided ones). Returns True when updated."""
+    if referral_status is not None and referral_status not in CONTACT_REFERRAL_STATUSES:
+        raise ValueError(
+            f"Unknown referral status {referral_status!r}; expected one of "
+            f"{CONTACT_REFERRAL_STATUSES}"
+        )
+    changes: dict[str, Any] = {}
+    if referral_status is not None:
+        changes["referral_status"] = referral_status
+    if next_step is not None:
+        changes["next_step"] = (next_step or "").strip() or None
+    if linked_application_id is not None:
+        changes["linked_application_id"] = linked_application_id or None
+    if not changes:
+        return False
+    assignments = ", ".join(f"{column} = ?" for column in changes)
+    cursor = conn.execute(
+        f"UPDATE contacts SET {assignments} WHERE id = ?",
+        (*changes.values(), contact_id),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+# --- meetings ----------------------------------------------------------------
+
+
+def add_meeting(
+    conn: sqlite3.Connection,
+    *,
+    contact_id: int,
+    meeting_date: str,
+    meeting_type: str,
+    notes: str | None = None,
+    summary: str | None = None,
+    outcome: str | None = None,
+) -> int:
+    """Log one meeting against a contact and return its id."""
+    if meeting_type not in MEETING_TYPES:
+        raise ValueError(f"Unknown meeting type {meeting_type!r}; expected one of {MEETING_TYPES}")
+    cursor = conn.execute(
+        "INSERT INTO meetings (contact_id, meeting_date, meeting_type, notes, summary, outcome) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (contact_id, meeting_date, meeting_type, notes, summary, outcome),
+    )
+    conn.commit()
+    row_id = cursor.lastrowid
+    if row_id is None:
+        raise RuntimeError("add_meeting: INSERT did not return a row id")
+    return row_id
+
+
+def list_meetings(conn: sqlite3.Connection, *, contact_id: int) -> list[dict[str, Any]]:
+    """A contact's meetings, newest first, with ``action_items`` decoded."""
+    rows = conn.execute(
+        "SELECT * FROM meetings WHERE contact_id = ? ORDER BY meeting_date DESC, id DESC",
+        (contact_id,),
+    ).fetchall()
+    return [_meeting_row(row) for row in rows]
+
+
+def _meeting_row(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    """Turn a meetings row into a dict with ``action_items`` decoded from JSON."""
+    if row is None:
+        return None
+    data = dict(row)
+    raw = data.pop("action_items_json", None)
+    data["action_items"] = json.loads(raw) if raw else []
+    return data
+
+
+def update_meeting_insights(
+    conn: sqlite3.Connection,
+    meeting_id: int,
+    *,
+    summary: str | None = None,
+    action_items: list[str] | None = None,
+    outcome: str | None = None,
+) -> bool:
+    """Save confirmed meeting insights (summary, action items, outcome)."""
+    values: dict[str, Any] = {}
+    if summary is not None:
+        values["summary"] = summary
+    if action_items is not None:
+        values["action_items_json"] = json.dumps(action_items)
+    if outcome is not None:
+        values["outcome"] = outcome
+    if not values:
+        return False
+    assignments = ", ".join(f"{column} = ?" for column in values)
+    cursor = conn.execute(
+        f"UPDATE meetings SET {assignments} WHERE id = ?", (*values.values(), meeting_id)
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+# --- follow-ups ---------------------------------------------------------------
+
+
+def create_follow_up(conn: sqlite3.Connection, *, contact_id: int, due_date: str) -> int:
+    """Schedule a follow-up for a contact and return its id."""
+    cursor = conn.execute(
+        "INSERT INTO follow_ups (contact_id, due_date, status) VALUES (?, ?, 'open')",
+        (contact_id, due_date),
+    )
+    conn.commit()
+    row_id = cursor.lastrowid
+    if row_id is None:
+        raise RuntimeError("create_follow_up: INSERT did not return a row id")
+    return row_id
+
+
+def get_follow_up(conn: sqlite3.Connection, follow_up_id: int) -> dict[str, Any] | None:
+    """Return one follow-up (with contact name/company), or None."""
+    row = conn.execute(
+        "SELECT f.*, c.name AS contact_name, c.company AS contact_company "
+        "FROM follow_ups f JOIN contacts c ON c.id = f.contact_id WHERE f.id = ?",
+        (follow_up_id,),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def list_follow_ups(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """The follow-up queue: all items sorted by due date (soonest first)."""
+    rows = conn.execute(
+        "SELECT f.*, c.name AS contact_name, c.company AS contact_company "
+        "FROM follow_ups f JOIN contacts c ON c.id = f.contact_id "
+        "ORDER BY f.due_date ASC, f.id ASC"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def set_follow_up_draft(conn: sqlite3.Connection, follow_up_id: int, draft: str) -> bool:
+    """Store the drafted follow-up email (legacy single-text column). Returns True when updated."""
+    cursor = conn.execute(
+        "UPDATE follow_ups SET draft = ? WHERE id = ?", (draft, follow_up_id)
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def set_follow_up_email(
+    conn: sqlite3.Connection, follow_up_id: int, *, subject: str, body: str
+) -> bool:
+    """Store a drafted follow-up email as subject + body. Returns True when updated."""
+    cursor = conn.execute(
+        "UPDATE follow_ups SET draft_subject = ?, draft_body = ? WHERE id = ?",
+        (subject, body, follow_up_id),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+def mark_follow_up(conn: sqlite3.Connection, follow_up_id: int, status: str) -> bool:
+    """Mark a follow-up as sent or skipped (reopened items go back to open)."""
+    if status not in FOLLOW_UP_STATUSES:
+        raise ValueError(f"Unknown follow-up status {status!r}; expected one of {FOLLOW_UP_STATUSES}")
+    cursor = conn.execute(
+        "UPDATE follow_ups SET status = ? WHERE id = ?", (status, follow_up_id)
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+# --- referrals (task 21 query, consumed by the Tracker badge) ----------------
+
+
 def referral_statuses(conn: sqlite3.Connection, *, profile_id: int) -> dict[int, str]:
     """Return ``{job_id: referral status}`` for a profile's tracked jobs.
 
-    Placeholder until the networking tables exist (task 21): always empty, so
-    the Tracker shows no referral badge. Task 21 replaces the body with a
-    query over its referral data, keeping this signature.
+    A job counts as having a referral when a contact lists it as their
+    linked application and the referral status is anything but 'none'.
     """
-    return {}
+    rows = conn.execute(
+        "SELECT a.job_id AS job_id, c.referral_status AS referral_status "
+        "FROM contacts c "
+        "JOIN applications a ON a.id = c.linked_application_id "
+        "WHERE a.profile_id = ? AND c.referral_status IS NOT NULL "
+        "AND c.referral_status != 'none'",
+        (profile_id,),
+    ).fetchall()
+    return {row["job_id"]: row["referral_status"] for row in rows}
 
 
 # --- resumes ----------------------------------------------------------------
@@ -440,3 +741,74 @@ def list_matches(conn: sqlite3.Connection, *, profile_id: int) -> list[dict]:
         (profile_id,),
     ).fetchall()
     return [row for row in (_match_row(row) for row in rows) if row is not None]
+
+
+# --- generated documents ----------------------------------------------------
+
+
+#: Kinds the generated_documents table CHECK allows.
+GENERATED_DOCUMENT_KINDS = ("cover_letter", "resume_suggestions")
+
+
+def create_generated_document(
+    conn: sqlite3.Connection,
+    *,
+    profile_id: int,
+    job_id: int | None = None,
+    kind: str,
+    content: str,
+    model: str | None = None,
+) -> int:
+    """Store one AI-generated draft and return its id.
+
+    ``kind`` must be ``'cover_letter'`` or ``'resume_suggestions'`` (the
+    table's CHECK constraint); anything else raises ``ValueError``. NOTE:
+    the same helpers are also added by task 13's branch — whoever merges
+    second drops their copy. Drafts are linked to the job that inspired them.
+    """
+    if kind not in GENERATED_DOCUMENT_KINDS:
+        raise ValueError(f"Unknown document kind {kind!r}; expected one of {GENERATED_DOCUMENT_KINDS}")
+    cursor = conn.execute(
+        "INSERT INTO generated_documents (profile_id, job_id, kind, content, model) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (profile_id, job_id, kind, content, model),
+    )
+    conn.commit()
+    return int(cursor.lastrowid)
+
+
+def list_generated_documents(
+    conn: sqlite3.Connection, *, profile_id: int, kind: str | None = None
+) -> list[dict]:
+    """Return a profile's generated documents, newest first."""
+    sql = "SELECT * FROM generated_documents WHERE profile_id = ?"
+    params: list[Any] = [profile_id]
+    if kind is not None:
+        sql += " AND kind = ?"
+        params.append(kind)
+    sql += " ORDER BY id DESC"
+    return [dict(row) for row in conn.execute(sql, params).fetchall()]
+
+
+def get_latest_generated_document(
+    conn: sqlite3.Connection, *, profile_id: int, job_id: int, kind: str
+) -> dict | None:
+    """Return the newest draft for one (profile, job, kind), or None."""
+    row = conn.execute(
+        "SELECT * FROM generated_documents "
+        "WHERE profile_id = ? AND job_id = ? AND kind = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (profile_id, job_id, kind),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def update_generated_document_content(
+    conn: sqlite3.Connection, document_id: int, content: str
+) -> bool:
+    """Replace a draft's content in place. Returns True when a row was updated."""
+    cursor = conn.execute(
+        "UPDATE generated_documents SET content = ? WHERE id = ?", (content, document_id)
+    )
+    conn.commit()
+    return cursor.rowcount > 0
