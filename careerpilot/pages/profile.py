@@ -27,7 +27,6 @@ from careerpilot.profiling import ProfileBuildError
 
 TITLE = "Profile"
 DESCRIPTION = "Upload your resume (and optionally LinkedIn), then build your AI profile."
-PREVIEW_LIMIT = 2000
 EMPTY_STATE = (
     "No resume uploaded yet — upload a PDF or DOCX and your extracted "
     "profile will appear here."
@@ -381,7 +380,7 @@ def render() -> None:
 
         st.subheader("Extracted text")
         preview = _preview(uploaded)
-        st.text(preview[:PREVIEW_LIMIT] if preview else "(no text extracted)")
+        st.text(preview if preview else "(no text extracted)")
         if not preview:
             st.warning(
                 "No extractable text was found — image-based (scanned) PDFs need "
