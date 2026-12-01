@@ -22,7 +22,7 @@ from datetime import date
 
 import streamlit as st
 
-from careerpilot import contacts, followups, parsing, repository, state
+from careerpilot import contacts, followups, gaps, parsing, repository, state
 from careerpilot.contacts import ContactImportError
 from careerpilot.db import get_connection, init_db
 from careerpilot.llm import LlmError, from_settings
@@ -387,8 +387,59 @@ def _render_followups_tab(conn: sqlite3.Connection) -> None:
                 st.rerun()
 
 
+def _render_expand_tab(conn: sqlite3.Connection, profile: dict) -> None:
+    """Network-gap analysis (T25, brief): pursued companies without outreach in place."""
+    st.subheader("Expand your network")
+    applications = repository.list_applications(conn, profile_id=profile["id"])
+    contacts_list = repository.list_contacts(conn)
+    target_roles = profile.get("target_roles") or []
+    network_gaps = gaps.compute_gaps(applications, contacts_list, target_roles)
+    if not network_gaps:
+        st.info(
+            "No gaps found — you have a contact or referral in place at every "
+            "company you're pursuing."
+        )
+        return
+    st.caption(
+        "Companies you're pursuing without a contact or a live referral — sorted by "
+        "how actively you're pursuing them."
+    )
+    for gap in network_gaps:
+        with st.container(border=True):
+            heading = f"**{gap.company}**"
+            if gap.job_titles:
+                heading += f" — pursuing {', '.join(gap.job_titles)}"
+            st.markdown(heading)
+            st.caption(f"Status: {gap.status} · {gap.reason}")
+            if st.button("Suggest who to reach out to", key=f"expand_{gap.company}"):
+                try:
+                    llm = from_settings()
+                    suggestion = gaps.expansion_suggestions(
+                        llm, profile.get("extracted") or {}, gap
+                    )
+                except (LlmError, gaps.GapError) as exc:
+                    st.error(str(exc))
+                else:
+                    state.set_expansion_result(
+                        gap.company,
+                        {
+                            "people": [person.model_dump() for person in suggestion.people],
+                            "connection_message": suggestion.connection_message,
+                        },
+                    )
+                    st.rerun()
+            stored = state.get_expansion_results().get(gap.company)
+            if stored:
+                for person in stored["people"]:
+                    why = f" — {person.get('why')}" if person.get("why") else ""
+                    st.markdown(f"• **{person['kind']}**{why}")
+                st.markdown("**Connection message**")
+                st.code(stored["connection_message"], language=None)
+                st.caption("Under 300 characters — select it and press Ctrl+C.")
+
+
 def render() -> None:
-    """Render the Networking page: Contacts / Contact details / Follow-ups."""
+    """Render the Networking page: Contacts / Contact details / Follow-ups / Expand."""
     st.title(TITLE)
     st.caption(DESCRIPTION)
 
@@ -401,8 +452,8 @@ def render() -> None:
     conn = get_connection()
     try:
         profile = repository.get_profile(conn, profile_id) or {}
-        tab_contacts, tab_detail, tab_followups = st.tabs(
-            ["Contacts", "Contact details", "Follow-ups"]
+        tab_contacts, tab_detail, tab_followups, tab_expand = st.tabs(
+            ["Contacts", "Contact details", "Follow-ups", "Expand network"]
         )
         with tab_contacts:
             _render_contacts_tab(conn, profile)
@@ -410,6 +461,8 @@ def render() -> None:
             _render_detail_tab(conn, profile_id)
         with tab_followups:
             _render_followups_tab(conn)
+        with tab_expand:
+            _render_expand_tab(conn, profile)
     except sqlite3.OperationalError as exc:
         st.error(f"Database error: {exc}")
     finally:
