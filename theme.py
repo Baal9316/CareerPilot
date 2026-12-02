@@ -72,15 +72,45 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 .stButton > button[kind="secondary"]:hover {{ background: #fff; transform: translateY(-2px); }}
 .stButton > button:focus-visible {{ outline: 3px solid {GOLD}; outline-offset: 3px; }}
 
-/* navy top navigation bar (sidebar navigation is hidden by app.py) */
+/* navy top navigation stripe (sidebar navigation is hidden by app.py).
+   Base styles for the brand and status chip, then the stripe itself. */
 .cp-brand {{ display: flex; align-items: center; gap: .5rem; font-family: 'Fraunces', serif;
   font-weight: 600; font-size: 1.2rem; color: {NAVY}; line-height: 1; }}
 .cp-chip {{ display: inline-block; background: rgba(255,255,255,.92); border: 1px solid rgba(20,40,75,.14);
   border-radius: 999px; padding: .32rem .9rem; font-size: .85rem; color: {NAVY}; font-weight: 600; }}
 .cp-chip.ok {{ color: #1e6b3a; border-color: rgba(30,107,58,.35); }}
 .cp-chip.warn {{ color: {SLATE}; }}
-button[id^="topnav_"] {{ min-height: 2.4rem; font-size: .95rem; border-radius: 10px;
-  padding: 0 1rem; box-shadow: 0 6px 18px rgba(20,40,75,.18); }}
+
+/* The bar row is the horizontal block holding the brand markdown; it is
+   stretched to viewport width and locked to the top on scroll. (Note:
+   Streamlit 1.66 renders buttons with empty ids, so everything scopes off
+   .cp-brand, which only the top bar contains.) */
+[data-testid="stHorizontalBlock"]:has(.cp-brand) {{
+  position: sticky; top: 0; z-index: 100;
+  max-width: none !important; /* Streamlit clamps rows to 100% of parent */
+  width: 100vw; margin-left: calc(50% - 50vw);
+  background: {NAVY}; padding: .72rem 1.4rem; gap: 1.1rem;
+}}
+[data-testid="stHorizontalBlock"]:has(.cp-brand) .cp-brand {{ color: #fff; }}
+[data-testid="stHorizontalBlock"]:has(.cp-brand) button {{
+  background: transparent !important; border: none !important;
+  color: rgba(255,255,255,.92) !important; font-weight: 600;
+  border-radius: 6px; min-height: auto !important; font-size: 1rem;
+  padding: .3rem .15rem; box-shadow: none !important; white-space: nowrap;
+}}
+[data-testid="stHorizontalBlock"]:has(.cp-brand) button:hover {{ color: #fff !important; text-decoration: underline; text-underline-offset: 4px; }}
+[data-testid="stHorizontalBlock"]:has(.cp-brand) button:focus-visible {{ outline: 2px solid {GOLD}; outline-offset: 3px; }}
+
+/* profile-status chip sits at the right end of the stripe */
+[data-testid="stHorizontalBlock"]:has(.cp-brand) .cp-chip {{
+  background: rgba(255,255,255,.16); border: none; color: #fff;
+  white-space: nowrap;
+}}
+[data-testid="stHorizontalBlock"]:has(.cp-brand) .cp-chip.ok {{ color: #bdf3cb; }}
+
+/* hide Streamlit's own chrome so the stripe really is the top */
+header[data-testid="stHeader"] {{ display: none !important; }}
+.block-container {{ padding-top: 1.2rem; }}
 
 /* content surfaces on inner pages */
 [data-testid="stFileUploader"] section, .stTextInput input, .stTextArea textarea {{

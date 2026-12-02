@@ -54,8 +54,7 @@ def render() -> None:
           </p>
         </div>
         <style>
-          .stButton > button {{ min-height: 5.2rem; font-size: 1.35rem; width: 100%; }}
-          button[id^="topnav_"] {{ min-height: 2.4rem !important; font-size: .95rem !important; }}
+          [data-testid="stHorizontalBlock"]:has(.cp-sub) .stButton > button {{ min-height: 5.2rem; font-size: 1.35rem; width: 100%; }}
           .cp-sub {{ text-align:center; color:{SLATE}; margin-top:.6rem; font-size:1rem; }}
         </style>
         """,
