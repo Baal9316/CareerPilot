@@ -10,6 +10,7 @@ from careerpilot import jobdata, llm, matching, repository, state
 from careerpilot.config import load_settings
 from careerpilot.db import get_connection
 from careerpilot.llm import LlmError
+from careerpilot.ui_ai import WAIT_NOTE, AiProgress, ai_button, reenable
 from careerpilot.ui_text import md_safe
 
 TITLE = "Matches"
@@ -29,8 +30,59 @@ def _llm_client() -> tuple[object | None, str | None]:
         return None, None
 
 
+def _job_label(job: dict) -> str:
+    """Readable picker label (no internal ids)."""
+    label = f"{job['title']} @ {job.get('company') or 'unknown company'}"
+    if job.get("location"):
+        label += f" ({job['location']})"
+    return label
+
+
+def _default_index(job_ids: list[int]) -> int:
+    """Start on the job picked with "Select this job" on the Jobs page, if any."""
+    selected = state.get_selected_job()
+    if selected and selected.get("id") in job_ids:
+        return job_ids.index(selected["id"])
+    return 0
+
+
+def _run_match(conn: sqlite3.Connection, resume: dict, profile: dict, job: dict) -> None:
+    """One AI match with a progress bar; stores the verdict."""
+    client, model_label = _llm_client()
+    progress = AiProgress("Reading your resume and the job…")
+    try:
+        progress.step("Scoring the match… this usually takes 20–60 seconds.", 0.3)
+        with st.spinner(WAIT_NOTE):
+            result = matching.match_resume_to_job(
+                client,
+                resume["raw_text"] or "",
+                job["title"],
+                job["description"] or "",
+                extracted=(profile.get("extracted") or None),
+                model_label=model_label,
+            )
+        progress.step("Saving the result…", 0.9)
+        repository.create_or_update_match(
+            conn,
+            resume_id=resume["id"],
+            job_id=job["id"],
+            score=result.score,
+            matched_skills=result.matched_skills,
+            missing_skills=result.missing_skills,
+            explanation=result.explanation,
+            model=result.model,
+        )
+    finally:
+        progress.close()
+
+
 def render() -> None:
-    """Render the Matches page: pick a job, score the latest resume, explain it."""
+    """Render the Matches page: pick a job, run the match on request, explain it.
+
+    The AI match runs only when the user clicks "Run match" — it used to run
+    on every page load and every interaction (20-90 s of a blank page each
+    time). A stored result for the chosen job is shown straight away.
+    """
     st.title(TITLE)
     st.caption(DESCRIPTION)
 
@@ -58,48 +110,50 @@ def render() -> None:
             return
 
         profile = repository.get_profile(conn, profile_id) or {}
-        options = {
-            f"{job['id']} — {job['title']} @ {job['company']}": job for job in job_rows
-        }
-        choice = st.selectbox("Job to match against", list(options))
-        job = options[choice]
+        jobs_by_id = {job["id"]: job for job in job_rows}
+        job_ids = list(jobs_by_id)
+        chosen = st.selectbox(
+            "Job to match against",
+            job_ids,
+            index=_default_index(job_ids),
+            format_func=lambda job_id: _job_label(jobs_by_id[job_id]),
+        )
+        job = jobs_by_id[chosen]
         state.set_selected_job(job)  # keep the cross-page selection in sync
 
-        client, model_label = _llm_client()
-        result = matching.match_resume_to_job(
-            client,
-            resume["raw_text"] or "",
-            job["title"],
-            job["description"] or "",
-            extracted=(profile.get("extracted") or None),
-            model_label=model_label,
-        )
-        repository.create_or_update_match(
-            conn,
-            resume_id=resume["id"],
-            job_id=job["id"],
-            score=result.score,
-            matched_skills=result.matched_skills,
-            missing_skills=result.missing_skills,
-            explanation=result.explanation,
-            model=result.model,
-        )
-    except sqlite3.OperationalError as exc:
+        slot, requested = ai_button("match", "Run match", "run_match_btn", "Matching…")
+        if requested:
+            try:
+                _run_match(conn, resume, profile, job)
+            finally:
+                state.clear_ai_run("match")
+            reenable(slot, "match", "Re-run match", "run_match_btn")
+        verdict = repository.get_match(conn, resume_id=resume["id"], job_id=job["id"])
+    except sqlite3.OperationalError:
         st.info("The database is not ready yet — upload a resume on the Profile page first.")
         return
     finally:
         conn.close()
 
-    st.metric("Compatibility score", f"{result.score}/100")
-    st.progress(result.score / 100)
+    if verdict is None:
+        st.info("Not scored yet — press **Run match** to compare your resume with this job.")
+        return
+    if not requested:
+        st.caption("Showing your saved result for this job — press Run match to refresh it.")
+
+    score = int(verdict["score"] or 0)
+    st.metric("Compatibility score", f"{score}/100")
+    st.progress(score / 100)
 
     st.subheader("Matching qualifications")
-    st.markdown(md_safe(", ".join(result.matched_skills) if result.matched_skills else "None found yet."))
+    matched, missing = verdict["matched_skills"], verdict["missing_skills"]
+    st.markdown(md_safe(", ".join(matched) if matched else "None found yet."))
     st.subheader("Missing skills")
-    st.markdown(md_safe(", ".join(result.missing_skills) if result.missing_skills else "None — great fit!"))
+    st.markdown(md_safe(", ".join(missing) if missing else "None — great fit!"))
 
     st.subheader("Why this score?")
-    st.markdown(md_safe(result.explanation))
+    st.markdown(md_safe(verdict.get("explanation") or ""))
 
-    reviewer = "the LLM (Qwen3.6-35B-A3B)" if result.source == "llm" else "an automated keyword estimate"
+    model = verdict.get("model")
+    reviewer = f"the LLM ({model})" if model else "an automated keyword estimate"
     st.caption(f"Advisory estimate produced by {reviewer}. Scores and AI drafts are advisory — review before use.")

@@ -30,6 +30,7 @@ from careerpilot.suggestions import (
     SuggestionsError,
     check_suggestion_factuality,
 )
+from careerpilot.ui_ai import WAIT_NOTE, AiProgress, ai_button, reenable
 from careerpilot.ui_text import md_safe
 
 TITLE = "Drafts"
@@ -55,13 +56,6 @@ def _llm_client() -> tuple[object | None, str | None]:
         return None, None
 
 
-# --- generate buttons: disabled while working, with a progress bar -------------
-#
-# Each generation is one slow LLM call (often 30-90 s). The click only records
-# the request (on_click); the work then runs with the button shown disabled so
-# a second click cannot restart it, and the button is re-enabled afterwards.
-# If the run is interrupted, `finally` clears the request.
-
 _BUSY_LABELS = {
     "cover_letter": "Writing your cover letter…",
     "resume_suggestions": "Writing your suggestions…",
@@ -69,34 +63,11 @@ _BUSY_LABELS = {
 
 
 def _generate_button(kind: str, label: str, key: str) -> tuple[object, bool]:
-    """Show the Generate button (disabled while a requested run is in progress).
-
-    Returns the button's slot and whether a requested generation should run now.
-    """
-    slot = st.empty()
-    requested = state.is_draft_generation_requested(kind)
-    if requested:
-        slot.button(_BUSY_LABELS[kind], key=f"{key}_busy", disabled=True)
-    else:
-        slot.button(label, key=key, on_click=state.request_draft_generation, args=(kind,))
-    return slot, requested
+    return ai_button(kind, label, key, _BUSY_LABELS[kind])
 
 
 def _reenable_button(slot, kind: str, label: str, key: str) -> None:
-    slot.button(label, key=key, on_click=state.request_draft_generation, args=(kind,))
-
-
-class _Progress:
-    """A progress bar plus spinner text for one slow AI call; removed when done."""
-
-    def __init__(self, first_step: str) -> None:
-        self._bar = st.progress(0.05, text=first_step)
-
-    def step(self, text: str, done: float) -> None:
-        self._bar.progress(done, text=text)
-
-    def close(self) -> None:
-        self._bar.empty()
+    reenable(slot, kind, label, key)
 
 
 def _cover_letter_tab(conn: sqlite3.Connection, profile_id: int) -> None:
@@ -143,7 +114,7 @@ def _cover_letter_tab(conn: sqlite3.Connection, profile_id: int) -> None:
             _generate_cover_letter(conn, profile_id, extracted, job, tone_label, length_label)
             restored = False
         finally:
-            state.clear_draft_generation("cover_letter")
+            state.clear_ai_run("cover_letter")
         _reenable_button(slot, "cover_letter", "Generate cover letter", "generate_cover_letter")
 
     if restored:
@@ -159,10 +130,10 @@ def _generate_cover_letter(
     if client is None:
         st.error("The LLM is not configured — check LLM_BASE_URL, LLM_MODEL and LLM_API_KEY in .env.")
         return
-    progress = _Progress("Reading your profile and the job…")
+    progress = AiProgress("Reading your profile and the job…")
     try:
         progress.step("Writing your cover letter… this usually takes 30–90 seconds.", 0.3)
-        with st.spinner("The AI is writing — please wait, clicking again is not needed."):
+        with st.spinner(WAIT_NOTE):
             try:
                 draft = cover_letters.build_cover_letter(
                     client,
@@ -306,10 +277,10 @@ def _run_generation(conn: sqlite3.Connection, profile_id: int, job: dict) -> Non
     if not resume_text.strip():
         st.error("No resume text on file — upload a resume on the Profile page first.")
         return
-    progress = _Progress("Comparing your resume with the job…")
+    progress = AiProgress("Comparing your resume with the job…")
     try:
         progress.step("Writing your suggestions… this usually takes 30–90 seconds.", 0.3)
-        with st.spinner("The AI is writing — please wait, clicking again is not needed."):
+        with st.spinner(WAIT_NOTE):
             try:
                 llm = from_settings()
                 result = suggestions.generate_improvements(
@@ -369,7 +340,7 @@ def _resume_suggestions_tab(conn: sqlite3.Connection, profile_id: int) -> None:
             else:
                 _run_generation(conn, profile_id, job)
         finally:
-            state.clear_draft_generation("resume_suggestions")
+            state.clear_ai_run("resume_suggestions")
         _reenable_button(slot, "resume_suggestions", "Generate resume suggestions", "generate_suggestions_btn")
     else:
         # Re-show the most recent draft for the chosen job so the results

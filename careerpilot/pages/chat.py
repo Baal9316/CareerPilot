@@ -138,11 +138,14 @@ def render() -> None:
     state.add_chat_message("user", question)
     with st.chat_message("user"):
         st.markdown(md_safe(question))
-    try:
-        answer = _answer(question, profile_id, history)
-    except LlmError as exc:
-        st.error(f"{exc} — your question is saved; configure the LLM and ask again.")
-        return
-    state.add_chat_message("assistant", answer)
+    # The answer takes 20-60 s; show a spinner in the reply bubble so the page
+    # does not look frozen (before, nothing appeared until the answer arrived).
     with st.chat_message("assistant"):
+        with st.spinner("Thinking… answers usually take 20–60 seconds."):
+            try:
+                answer = _answer(question, profile_id, history)
+            except LlmError as exc:
+                st.error(f"{exc} — your question is saved; configure the LLM and ask again.")
+                return
         st.markdown(md_safe(answer))
+    state.add_chat_message("assistant", answer)

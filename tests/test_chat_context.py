@@ -243,3 +243,31 @@ def test_history_is_capped_and_long_turns_truncated(monkeypatch, tmp_path):
     assert len(payload[-2]["content"]) <= chat_page_mod.MAX_HISTORY_CONTENT_CHARS + 1
     assert payload[-1]["content"].endswith("New question")
     conn.close()
+
+
+def test_chat_page_answers_inside_the_reply_bubble(monkeypatch, tmp_path):
+    """The answer (shown under a "Thinking…" spinner while it runs) lands in an
+    assistant bubble and is kept in the history."""
+    from streamlit.testing.v1 import AppTest
+
+    import careerpilot.pages.chat as chat_page_mod
+
+    class FakeLlm:
+        def complete(self, messages, *, max_tokens=4096):
+            return "Ask for $90,000 and highlight your SQL work."
+
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "chat.db"))
+    monkeypatch.setattr(chat_page_mod, "from_settings", lambda: FakeLlm())
+
+    def _script():
+        from careerpilot.pages import chat
+
+        chat.render()
+
+    at = AppTest.from_function(_script, default_timeout=30).run()
+    at.chat_input[0].set_value("What salary should I ask for?").run()
+    assert not at.exception, at.exception
+    roles = [message.name for message in at.chat_message]
+    assert roles == ["user", "assistant"]
+    assert "\\$90,000" in at.chat_message[1].markdown[0].value  # shown literally, not as math
+    assert [m["role"] for m in at.session_state["chat_history"]] == ["user", "assistant"]

@@ -58,7 +58,9 @@ def _seed(monkeypatch, tmp_path, extra_jobs=()):
     return profile_id
 
 
-def _run_matches(profile_id: int | None = None) -> AppTest:
+def _run_matches(profile_id: int | None = None, *, click_run: bool = True, selected_job=None) -> AppTest:
+    """Open the Matches page and (by default) press "Run match" — the match
+    no longer runs automatically on page load."""
     def _script():
         # Real import inside the script body: render() then executes with the
         # page module's own globals (from_function does not copy closures).
@@ -69,7 +71,16 @@ def _run_matches(profile_id: int | None = None) -> AppTest:
     at = AppTest.from_function(_script)
     if profile_id is not None:
         at.session_state["current_profile_id"] = profile_id
-    return at.run()
+    if selected_job is not None:
+        at.session_state["selected_job"] = selected_job
+    at.run()
+    if click_run and any(b.key == "run_match_btn" for b in at.button):
+        at.button(key="run_match_btn").click().run()
+    return at
+
+
+def _job_options(at) -> list[str]:
+    return [str(option) for option in at.selectbox[0].options]
 
 
 def _main_text(at) -> str:
@@ -81,7 +92,7 @@ def test_matches_page_shows_score(monkeypatch, tmp_path):
     at = _run_matches(profile_id)
     assert not at.exception
     main = _main_text(at)
-    assert "Backend Engineer" in main
+    assert any("Backend Engineer" in option for option in _job_options(at))
     assert "Matching qualifications" in main
     assert "Missing skills" in main
     assert "Advisory estimate" in main
@@ -145,10 +156,8 @@ def test_complete_workflow_upload_to_saved_match(monkeypatch, tmp_path):
     at.run()
     assert not at.exception
     main = " ".join(str(getattr(element, "value", "")) for element in at.main)
-    match_id = re.search(r"Resume stored for profile #(\d+)\.",
-                         " ".join(str(getattr(element, "value", "")) for element in at.main))
-    assert match_id is not None, f"no stored-profile message in: {main[:200]}"
-    profile_id = int(match_id.group(1))
+    assert "Resume stored in your profile." in main, main[:200]
+    profile_id = at.session_state["current_profile_id"]
     assert _db_counts(db_path) == {"profiles": 1, "resumes": 1, "matches": 0}
 
     # Step 2: seed a job, then select it and generate the match on the Matches page.
@@ -162,7 +171,7 @@ def test_complete_workflow_upload_to_saved_match(monkeypatch, tmp_path):
     at = _run_matches(profile_id)
     assert not at.exception
     main = _main_text(at)
-    assert "Backend Engineer" in main
+    assert any("Backend Engineer" in option for option in _job_options(at))
     assert "Why this score?" in main
     assert at.metric[0].label == "Compatibility score"
     assert at.metric[0].value.endswith("/100")
@@ -200,8 +209,9 @@ def test_two_jobs_create_two_match_rows(monkeypatch, tmp_path):
     assert _db_counts(tmp_path / "test.db")["matches"] == 1  # default = newest job (job 2)
 
     # Select the OTHER job and match again -> a second, separate row.
-    at.selectbox[0].select("1 — Backend Engineer @ Acme")
+    at.selectbox[0].select(1)  # job id 1: Backend Engineer @ Acme
     at.run()
+    at.button(key="run_match_btn").click().run()
     assert not at.exception
     assert _db_counts(tmp_path / "test.db")["matches"] == 2
 
@@ -239,3 +249,58 @@ def test_database_error_message_is_sanitized(monkeypatch, tmp_path):
     assert "not ready" in main
     assert "OperationalError" not in main
     assert "no such table" not in main
+
+
+# --- matching runs only on request; the Jobs selection is respected ----------------
+
+
+def test_opening_the_page_does_not_run_the_ai(monkeypatch, tmp_path):
+    """Before: every page load (and every click) ran a 20-90 s AI match."""
+    profile_id = _seed(monkeypatch, tmp_path)
+    calls = []
+    from careerpilot.pages import matches as matches_page
+
+    def fake_match(*args, **kwargs):
+        calls.append(args)
+        return matching.deterministic_match("python", "python")
+
+    monkeypatch.setattr(matches_page.matching, "match_resume_to_job", fake_match)
+    at = _run_matches(profile_id, click_run=False)
+    assert not at.exception
+    assert calls == []
+    assert "press **Run match**" in _main_text(at) or "Run match" in _main_text(at)
+    assert _db_counts(tmp_path / "test.db")["matches"] == 0
+    at.run()  # an unrelated rerun still does not match
+    assert calls == []
+
+    at.button(key="run_match_btn").click().run()
+    assert len(calls) == 1
+    assert at.button(key="run_match_btn").disabled is False
+    # The working bar is removed (the score bar itself is expected to stay).
+    assert not [p for p in at.get("progress") if "Scoring" in str(p.proto.text)]
+
+
+def test_saved_result_is_shown_without_running_again(monkeypatch, tmp_path):
+    profile_id = _seed(monkeypatch, tmp_path)
+    first = _run_matches(profile_id)  # stores a verdict
+    score = first.metric[0].value
+    again = _run_matches(profile_id, click_run=False)
+    assert again.metric[0].value == score
+    assert "saved result" in _main_text(again)
+
+
+def test_job_chosen_on_the_jobs_page_is_preselected(monkeypatch, tmp_path):
+    """Before: Matches always started on the first job and overwrote the selection."""
+    profile_id = _seed(
+        monkeypatch, tmp_path,
+        extra_jobs=[("j2", "Data Scientist", "Beta", "Python stats and ML")],
+    )
+    at = _run_matches(profile_id, click_run=False, selected_job={"id": 1, "title": "Backend Engineer"})
+    assert at.selectbox[0].value == 1
+    assert at.session_state["selected_job"]["id"] == 1
+
+
+def test_job_labels_show_no_internal_ids(monkeypatch, tmp_path):
+    profile_id = _seed(monkeypatch, tmp_path)
+    at = _run_matches(profile_id, click_run=False)
+    assert all(not option.split(" ")[0].isdigit() for option in _job_options(at))

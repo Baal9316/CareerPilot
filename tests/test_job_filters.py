@@ -178,6 +178,9 @@ def test_format_pay():
     assert format_pay(_job(salary_min=70000, salary_max=95000)) == "$70,000–$95,000"
     assert format_pay(_job(salary_min=None, salary_max=120000)) == "$120,000"
     assert format_pay(_job(salary_min=None, salary_max=None)) == "Pay not listed"
+    # One estimate reported as min == max (common on Adzuna) shows once.
+    assert format_pay(_job(salary_min=67550, salary_max=67550)) == "$67,550"
+    assert format_pay(_job(salary_min=67550.4, salary_max=67550.2)) == "$67,550"
 
 
 # --- experience level --------------------------------------------------------

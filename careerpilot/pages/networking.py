@@ -27,6 +27,7 @@ from careerpilot.contacts import ContactImportError
 from careerpilot.db import get_connection, init_db
 from careerpilot.llm import LlmError, from_settings
 from careerpilot.repository import CONTACT_REFERRAL_STATUSES, MEETING_TYPES
+from careerpilot.ui_ai import WAIT_NOTE
 from careerpilot.ui_text import md_safe
 
 TITLE = "Networking"
@@ -146,10 +147,11 @@ def _add_contact_flow(conn: sqlite3.Connection, profile: dict) -> None:
             st.error("Paste profile text or upload a PDF first.")
         else:
             try:
-                llm = from_settings()
-                result = contacts.extract_contact_draft(
-                    source, llm, user_profile=profile.get("extracted")
-                )
+                with st.spinner(f"Reading the profile… usually 20–60 seconds. {WAIT_NOTE}"):
+                    llm = from_settings()
+                    result = contacts.extract_contact_draft(
+                        source, llm, user_profile=profile.get("extracted")
+                    )
             except (LlmError, ContactImportError) as exc:
                 st.error(str(exc))
             else:
@@ -342,14 +344,15 @@ def _render_detail_tab(conn: sqlite3.Connection, profile_id: int) -> None:
         if meeting.get("notes") and not meeting.get("summary"):
             if st.button("Summarize with AI", key=f"summarize_meeting_{meeting['id']}"):
                 try:
-                    llm = from_settings()
-                    insights = followups.summarize_meeting(
-                        llm,
-                        contact,
-                        meeting["notes"],
-                        meeting_date=meeting["meeting_date"],
-                        meeting_type=meeting["meeting_type"],
-                    )
+                    with st.spinner(f"Summarizing the meeting… usually 20–60 seconds. {WAIT_NOTE}"):
+                        llm = from_settings()
+                        insights = followups.summarize_meeting(
+                            llm,
+                            contact,
+                            meeting["notes"],
+                            meeting_date=meeting["meeting_date"],
+                            meeting_type=meeting["meeting_type"],
+                        )
                 except (LlmError, followups.FollowUpError) as exc:
                     st.error(str(exc))
                 else:
@@ -489,10 +492,11 @@ def _render_followups_tab(conn: sqlite3.Connection) -> None:
                         st.info(followups.TASK24_PLACEHOLDER)
                     else:
                         try:
-                            llm = from_settings()
-                            draft = followups.draft_follow_up_email(
-                                llm, contact, notes, kind=kind
-                            )
+                            with st.spinner(f"Drafting the email… usually 20–60 seconds. {WAIT_NOTE}"):
+                                llm = from_settings()
+                                draft = followups.draft_follow_up_email(
+                                    llm, contact, notes, kind=kind
+                                )
                         except (LlmError, followups.FollowUpError) as exc:
                             st.error(str(exc))
                         else:
@@ -570,10 +574,11 @@ def _render_expand_tab(conn: sqlite3.Connection, profile: dict) -> None:
             st.caption(f"Status: {gap.status} · {gap.reason}")
             if st.button("Suggest who to reach out to", key=f"expand_{gap.company}"):
                 try:
-                    llm = from_settings()
-                    suggestion = gaps.expansion_suggestions(
-                        llm, profile.get("extracted") or {}, gap
-                    )
+                    with st.spinner(f"Finding people to reach out to… usually 20–60 seconds. {WAIT_NOTE}"):
+                        llm = from_settings()
+                        suggestion = gaps.expansion_suggestions(
+                            llm, profile.get("extracted") or {}, gap
+                        )
                 except (LlmError, gaps.GapError) as exc:
                     st.error(str(exc))
                 else:

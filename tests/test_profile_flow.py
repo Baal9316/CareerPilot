@@ -101,7 +101,7 @@ def test_upload_stores_profile_and_updates_sidebar(monkeypatch, tmp_path):
 
     assert _loaded_profile(at) == 1
     main_text = " ".join(str(getattr(element, "value", "")) for element in at.main)
-    assert "Resume stored for profile #1." in main_text
+    assert "Resume stored in your profile." in main_text
     assert "IT Resume" in main_text
     assert _row_counts(tmp_path / "test.db") == (1, 1)
 
@@ -191,7 +191,7 @@ def test_empty_text_pdf_warns_but_stores(monkeypatch, tmp_path):
     at.run()
     assert not at.exception
     main_text = " ".join(str(getattr(element, "value", "")) for element in at.main)
-    assert "Resume stored for profile #1." in main_text
+    assert "Resume stored in your profile." in main_text
     assert "No extractable text was found" in main_text
     assert _row_counts(tmp_path / "test.db") == (1, 1)
 

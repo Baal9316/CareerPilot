@@ -162,7 +162,7 @@ def test_pending_cover_letter_request_runs_once(monkeypatch, tmp_path):
     monkeypatch.setenv("DATABASE_PATH", str(db_path))
     at = AppTest.from_file(_probe_path(tmp_path), default_timeout=30)
     at.session_state["current_profile_id"] = profile_id
-    at.session_state["draft_generation_requested_cover_letter"] = True
+    at.session_state["ai_run_requested_cover_letter"] = True
     at.run()
     at.run()
     assert len(fake.calls) == 1
