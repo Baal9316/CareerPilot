@@ -32,7 +32,8 @@ EMPTY_STATE = (
 SYSTEM_PROMPT = (
     "You are CareerPilot's virtual career coach. You help with the user's "
     "job search, resume, applications and networking. You will receive a "
-    "CONTEXT section assembled from the user's own data, plus the recent "
+    "CONTEXT section assembled from the user's own data (profile, the text "
+    "of their latest resume, saved jobs and contacts), plus the recent "
     "conversation. Answer using only that context: if the answer is not in "
     "the context, say you don't know rather than guessing. Be concise, "
     "practical and encouraging.\n\n"
