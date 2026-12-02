@@ -34,7 +34,8 @@ def test_app_boots_to_default_page_without_profile():
     assert any("Your AI copilot" in headline for headline in headlines)
     assert any(str(b.label) == "Search for Jobs" for b in at.button)
     assert any(str(b.label) == "Prep for Takeoff" for b in at.button)
-    assert "No profile loaded" in _status_text(at)
+    # the chip only appears once a profile is loaded — no empty-state text
+    assert "Profile loaded" not in _status_text(at)
 
 
 def test_landing_search_button_switches_to_jobs_page():

@@ -89,7 +89,8 @@ def test_upload_stores_profile_and_updates_sidebar(monkeypatch, tmp_path):
     at = AppTest.from_file(APP).run()
     at.button(key="go_profile").click().run()  # Home landing -> Profile
     assert not at.exception
-    assert "No profile loaded" in _status_text(at)
+    # no chip until a profile is loaded (the Profile page is the prompt)
+    assert "Profile loaded" not in _status_text(at)
 
     at.file_uploader[0].set_value(
         ("resume.pdf", _pdf_bytes(["IT Resume", "Python Developer"]), "application/pdf")
