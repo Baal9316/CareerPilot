@@ -19,12 +19,11 @@ def _run_app(**session_state):
     return at
 
 
-def _status_text(at):
-    """Joined text of the main area — the profile status is the chip in the
-    top bar now, not a sidebar block."""
-    return " ".join(
-        str(getattr(element, "value", "")) for element in at.main
-    )
+def _loaded_profile(at):
+    """The profile id the session has loaded (None when none) — the top-bar
+    "Profile loaded" chip was removed, so tests check the state directly."""
+    return at.session_state["current_profile_id"] if "current_profile_id" in at.session_state else None
+
 
 
 def test_app_boots_to_default_page_without_profile():
@@ -34,8 +33,7 @@ def test_app_boots_to_default_page_without_profile():
     assert any("Your AI copilot" in headline for headline in headlines)
     assert any(str(b.label) == "Search for Jobs" for b in at.button)
     assert any(str(b.label) == "Prep for Takeoff" for b in at.button)
-    # the chip only appears once a profile is loaded — no empty-state text
-    assert "Profile loaded" not in _status_text(at)
+    assert _loaded_profile(at) is None
 
 
 def test_landing_search_button_switches_to_jobs_page():
@@ -57,8 +55,9 @@ def test_topbar_navigation_buttons_switch_pages():
     assert "Jobs" in [element.value for element in at.title]
 
 
-def test_topbar_chip_marks_a_loaded_profile():
+def test_topbar_has_no_profile_id_chip():
+    """The "Profile loaded (id N)" chip was removed from the top bar."""
     at = _run_app(current_profile_id=7)
-    text = _status_text(at)
-    assert "Profile loaded" in text
-    assert "7" in text
+    shown = " ".join(str(getattr(el, "value", "")) for el in at.main)
+    assert "Profile loaded" not in shown
+    assert "(id 7)" not in shown
