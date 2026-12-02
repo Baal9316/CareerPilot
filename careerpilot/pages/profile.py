@@ -85,7 +85,8 @@ def _profile_summary() -> None:
     finally:
         conn.close()
     if profile is not None:
-        st.success(f"Loaded profile #{profile['id']} ({len(uploads)} resume upload(s)).")
+        count = len(uploads)
+        st.success(f"Your saved profile is loaded ({count} resume upload{'s' if count != 1 else ''}).")
         if uploads:
             st.caption(f"Latest upload: {uploads[0]['filename']} ({uploads[0]['parser']})")
     else:
@@ -373,7 +374,7 @@ def render() -> None:
                 state.set_draft_profile(None)
                 state.set_draft_roles(None)
                 state.mark_draft_stale()
-                st.success(f"Resume stored for profile #{profile_id}.")
+                st.success("Resume stored in your profile.")
             except ValueError as exc:
                 st.error(str(exc))
             except Exception as exc:  # corrupt file or storage failure — surface, don't crash

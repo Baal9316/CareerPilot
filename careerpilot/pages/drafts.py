@@ -30,6 +30,7 @@ from careerpilot.suggestions import (
     SuggestionsError,
     check_suggestion_factuality,
 )
+from careerpilot.ui_ai import WAIT_NOTE, AiProgress, ai_button, reenable
 from careerpilot.ui_text import md_safe
 
 TITLE = "Drafts"
@@ -55,6 +56,20 @@ def _llm_client() -> tuple[object | None, str | None]:
         return None, None
 
 
+_BUSY_LABELS = {
+    "cover_letter": "Writing your cover letter…",
+    "resume_suggestions": "Writing your suggestions…",
+}
+
+
+def _generate_button(kind: str, label: str, key: str) -> tuple[object, bool]:
+    return ai_button(kind, label, key, _BUSY_LABELS[kind])
+
+
+def _reenable_button(slot, kind: str, label: str, key: str) -> None:
+    reenable(slot, kind, label, key)
+
+
 def _cover_letter_tab(conn: sqlite3.Connection, profile_id: int) -> None:
     """Pick a saved job, generate a grounded letter, then edit, save, download."""
     profile = repository.get_profile(conn, profile_id) or {}
@@ -74,20 +89,51 @@ def _cover_letter_tab(conn: sqlite3.Connection, profile_id: int) -> None:
         st.error("The selected job is no longer available.")
         return
 
-    # A different job invalidates any draft in the editor — clear it before
-    # the letter widgets are created this run.
+    # A different job (or a fresh session) gets that job's most recent saved
+    # letter in the editor — before, saved letters never came back after a
+    # refresh or page switch. Set before the text area is created this run.
+    restored = False
     if state.get_cover_letter_job_id() != job["id"]:
         state.clear_cover_letter()
         st.session_state.pop(LETTER_EDITOR_KEY, None)
+        saved = repository.get_latest_generated_document(
+            conn, profile_id=profile_id, job_id=job["id"], kind="cover_letter"
+        )
+        state.set_cover_letter_job_id(job["id"])
+        if saved is not None:
+            state.set_cover_letter_document_id(saved["id"])
+            st.session_state[LETTER_EDITOR_KEY] = saved["content"]
+            restored = True
 
     tone_label = st.selectbox("Tone", list(TONE_LABELS), key="cover_letter_tone")
     length_label = st.radio("Length", list(LENGTH_LABELS), horizontal=True, key="cover_letter_length")
 
-    if st.button("Generate cover letter", key="generate_cover_letter"):
-        client, model_label = _llm_client()
-        if client is None:
-            st.error("The LLM is not configured — check LLM_BASE_URL, LLM_MODEL and LLM_API_KEY in .env.")
-        else:
+    slot, requested = _generate_button("cover_letter", "Generate cover letter", "generate_cover_letter")
+    if requested:
+        try:
+            _generate_cover_letter(conn, profile_id, extracted, job, tone_label, length_label)
+            restored = False
+        finally:
+            state.clear_ai_run("cover_letter")
+        _reenable_button(slot, "cover_letter", "Generate cover letter", "generate_cover_letter")
+
+    if restored:
+        st.caption("Showing your most recent saved letter for this job — generate again for a new one.")
+    _letter_editor(conn, profile_id, job)
+
+
+def _generate_cover_letter(
+    conn: sqlite3.Connection, profile_id: int, extracted: dict, job: dict, tone_label: str, length_label: str
+) -> None:
+    """One cover-letter generation with a progress bar; puts the letter in the editor."""
+    client, model_label = _llm_client()
+    if client is None:
+        st.error("The LLM is not configured — check LLM_BASE_URL, LLM_MODEL and LLM_API_KEY in .env.")
+        return
+    progress = AiProgress("Reading your profile and the job…")
+    try:
+        progress.step("Writing your cover letter… this usually takes 30–90 seconds.", 0.3)
+        with st.spinner(WAIT_NOTE):
             try:
                 draft = cover_letters.build_cover_letter(
                     client,
@@ -98,23 +144,29 @@ def _cover_letter_tab(conn: sqlite3.Connection, profile_id: int) -> None:
                 )
             except (LlmError, cover_letters.CoverLetterError) as exc:
                 st.error(str(exc))
-            else:
-                doc_id = repository.create_generated_document(
-                    conn,
-                    profile_id=profile_id,
-                    job_id=job["id"],
-                    kind="cover_letter",
-                    content=draft.letter,
-                    model=model_label,
-                )
-                state.set_cover_letter_job_id(job["id"])
-                state.set_cover_letter_items(draft.used_resume_items)
-                state.set_cover_letter_document_id(doc_id)
-                # Set the widget state BEFORE the text area is instantiated
-                # so the fresh letter shows on this very run.
-                st.session_state[LETTER_EDITOR_KEY] = draft.letter
-                st.success("Cover letter generated and saved to SQLite.")
+                return
+        progress.step("Saving the draft…", 0.9)
+        doc_id = repository.create_generated_document(
+            conn,
+            profile_id=profile_id,
+            job_id=job["id"],
+            kind="cover_letter",
+            content=draft.letter,
+            model=model_label,
+        )
+    finally:
+        progress.close()
+    state.set_cover_letter_job_id(job["id"])
+    state.set_cover_letter_items(draft.used_resume_items)
+    state.set_cover_letter_document_id(doc_id)
+    # Set the widget state BEFORE the text area is instantiated
+    # so the fresh letter shows on this very run.
+    st.session_state[LETTER_EDITOR_KEY] = draft.letter
+    st.success("Cover letter generated and saved — it is in the editor below.")
 
+
+def _letter_editor(conn: sqlite3.Connection, profile_id: int, job: dict) -> None:
+    """The editable letter with save and download buttons."""
     edited = st.text_area("Cover letter", height=340, key=LETTER_EDITOR_KEY)
     if not edited:
         st.caption("Pick a job above and press Generate cover letter to start.")
@@ -225,28 +277,35 @@ def _run_generation(conn: sqlite3.Connection, profile_id: int, job: dict) -> Non
     if not resume_text.strip():
         st.error("No resume text on file — upload a resume on the Profile page first.")
         return
+    progress = AiProgress("Comparing your resume with the job…")
     try:
-        llm = from_settings()
-        result = suggestions.generate_improvements(
-            llm,
-            resume_text,
-            job.get("title") or "",
-            job.get("description") or "",
-            profile.get("extracted"),
-            model_label=getattr(llm, "model", None),
+        progress.step("Writing your suggestions… this usually takes 30–90 seconds.", 0.3)
+        with st.spinner(WAIT_NOTE):
+            try:
+                llm = from_settings()
+                result = suggestions.generate_improvements(
+                    llm,
+                    resume_text,
+                    job.get("title") or "",
+                    job.get("description") or "",
+                    profile.get("extracted"),
+                    model_label=getattr(llm, "model", None),
+                )
+            except (LlmError, SuggestionsError) as exc:
+                st.error(str(exc))
+                return
+        progress.step("Saving the draft…", 0.9)
+        repository.create_generated_document(
+            conn,
+            profile_id=profile_id,
+            job_id=job.get("id"),
+            kind="resume_suggestions",
+            content=json.dumps(result.model_dump(), indent=2),
+            model=result.model,
         )
-    except (LlmError, SuggestionsError) as exc:
-        st.error(str(exc))
-        return
-    repository.create_generated_document(
-        conn,
-        profile_id=profile_id,
-        job_id=job.get("id"),
-        kind="resume_suggestions",
-        content=json.dumps(result.model_dump(), indent=2),
-        model=result.model,
-    )
-    conn.commit()
+        conn.commit()
+    finally:
+        progress.close()
     st.success("Saved to your drafts.")
     _render_improvements(profile, result)
 
@@ -260,19 +319,29 @@ def _resume_suggestions_tab(conn: sqlite3.Connection, profile_id: int) -> None:
             "come back to generate resume suggestions for it."
         )
         return
+    # Options are keyed by JOB id: the old code keyed them by application id
+    # and then looked that number up as a job id, so suggestions were built
+    # for the wrong job (or failed) whenever the two ids differed.
     labels = {
-        app["id"]: f"{app['job_title']} — {app['job_company'] or 'unknown company'} ({app['status']})"
+        app["job_id"]: f"{app['job_title']} — {app['job_company'] or 'unknown company'} ({app['status']})"
         for app in applications
     }
-    chosen = st.selectbox("Saved job", options=list(labels), format_func=lambda app_id: labels[app_id])
+    chosen = st.selectbox("Saved job", options=list(labels), format_func=lambda job_id: labels[job_id])
     if chosen is None:
         return
-    if st.button("Generate resume suggestions", key="generate_suggestions_btn"):
-        job = repository.get_job(conn, chosen)
-        if job is None:
-            st.error("That job is no longer in the database.")
-            return
-        _run_generation(conn, profile_id, job)
+    slot, requested = _generate_button(
+        "resume_suggestions", "Generate resume suggestions", "generate_suggestions_btn"
+    )
+    if requested:
+        try:
+            job = repository.get_job(conn, chosen)
+            if job is None:
+                st.error("That job is no longer in the database.")
+            else:
+                _run_generation(conn, profile_id, job)
+        finally:
+            state.clear_ai_run("resume_suggestions")
+        _reenable_button(slot, "resume_suggestions", "Generate resume suggestions", "generate_suggestions_btn")
     else:
         # Re-show the most recent draft for the chosen job so the results
         # survive reruns (page switches, widget tweaks) without regenerating.

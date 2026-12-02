@@ -78,10 +78,11 @@ def _row_counts(db_path):
     return profiles, resumes
 
 
-def _status_text(at) -> str:
-    """Joined text of main-area elements — the profile status now lives in
-    the navy top bar (a chip), not a sidebar."""
-    return " ".join(str(getattr(element, "value", "")) for element in at.main)
+def _loaded_profile(at):
+    """The profile id the session has loaded (None when none) — the top-bar
+    "Profile loaded" chip was removed, so tests check the state directly."""
+    return at.session_state["current_profile_id"] if "current_profile_id" in at.session_state else None
+
 
 
 def test_upload_stores_profile_and_updates_sidebar(monkeypatch, tmp_path):
@@ -90,7 +91,7 @@ def test_upload_stores_profile_and_updates_sidebar(monkeypatch, tmp_path):
     at.button(key="go_profile").click().run()  # Home landing -> Profile
     assert not at.exception
     # no chip until a profile is loaded (the Profile page is the prompt)
-    assert "Profile loaded" not in _status_text(at)
+    assert _loaded_profile(at) is None
 
     at.file_uploader[0].set_value(
         ("resume.pdf", _pdf_bytes(["IT Resume", "Python Developer"]), "application/pdf")
@@ -98,9 +99,9 @@ def test_upload_stores_profile_and_updates_sidebar(monkeypatch, tmp_path):
     at.run()
     assert not at.exception
 
-    assert "Profile loaded (id 1)" in _status_text(at)
+    assert _loaded_profile(at) == 1
     main_text = " ".join(str(getattr(element, "value", "")) for element in at.main)
-    assert "Resume stored for profile #1." in main_text
+    assert "Resume stored in your profile." in main_text
     assert "IT Resume" in main_text
     assert _row_counts(tmp_path / "test.db") == (1, 1)
 
@@ -119,14 +120,14 @@ def test_second_upload_updates_existing_profile(monkeypatch, tmp_path):
     )
     at.run()
     assert not at.exception
-    assert "Profile loaded (id 1)" in _status_text(at)
+    assert _loaded_profile(at) == 1
 
     at.file_uploader[0].set_value(
         ("second.docx", _docx_bytes(["Second Resume"]), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     )
     at.run()
     assert not at.exception
-    assert "Profile loaded (id 1)" in _status_text(at)  # same profile, new upload
+    assert _loaded_profile(at) == 1  # same profile, new upload
     assert _row_counts(tmp_path / "test.db") == (1, 2)
 
 
@@ -136,7 +137,7 @@ def test_seeded_profile_shows_loaded_state(monkeypatch, tmp_path):
     at.session_state["current_profile_id"] = 7
     at.run()
     assert not at.exception
-    assert "Profile loaded (id 7)" in _status_text(at)
+    assert _loaded_profile(at) == 7
 
 
 def test_corrupt_pdf_shows_error_and_stores_nothing(monkeypatch, tmp_path):
@@ -162,7 +163,7 @@ def test_docx_upload_stores_correct_fields(monkeypatch, tmp_path):
     )
     at.run()
     assert not at.exception
-    assert "Profile loaded (id 1)" in _status_text(at)
+    assert _loaded_profile(at) == 1
     conn = get_connection(tmp_path / "test.db")
     try:
         row = conn.execute("SELECT * FROM resumes WHERE id = 1").fetchone()
@@ -190,7 +191,7 @@ def test_empty_text_pdf_warns_but_stores(monkeypatch, tmp_path):
     at.run()
     assert not at.exception
     main_text = " ".join(str(getattr(element, "value", "")) for element in at.main)
-    assert "Resume stored for profile #1." in main_text
+    assert "Resume stored in your profile." in main_text
     assert "No extractable text was found" in main_text
     assert _row_counts(tmp_path / "test.db") == (1, 1)
 
@@ -220,15 +221,15 @@ def test_fresh_session_reopens_the_saved_profile(monkeypatch, tmp_path):
     at1.button(key="go_profile").click().run()  # Home landing -> Profile
     at1.file_uploader[0].set_value(("resume.pdf", pdf, "application/pdf"))
     at1.run()
-    assert "Profile loaded (id 1)" in _status_text(at1)
+    assert _loaded_profile(at1) == 1
 
     at2 = AppTest.from_file(APP).run()  # new session
-    assert "Profile loaded (id 1)" in _status_text(at2)  # restored, not lost
+    assert _loaded_profile(at2) == 1  # restored, not lost
     at2.button(key="go_profile").click().run()
     at2.file_uploader[0].set_value(("resume.pdf", pdf, "application/pdf"))
     at2.run()
     assert not at2.exception
-    assert "Profile loaded (id 1)" in _status_text(at2)
+    assert _loaded_profile(at2) == 1
     assert _row_counts(tmp_path / "test.db") == (1, 2)  # one profile, two uploads
 
 
@@ -247,7 +248,7 @@ def test_fresh_session_restores_the_latest_of_several_profiles(monkeypatch, tmp_
         conn.close()
     at = AppTest.from_file(APP).run()
     assert not at.exception
-    assert f"Profile loaded (id {newest})" in _status_text(at)
+    assert _loaded_profile(at) == newest
 
 
 def test_empty_database_still_shows_no_profile(monkeypatch, tmp_path):
@@ -255,7 +256,7 @@ def test_empty_database_still_shows_no_profile(monkeypatch, tmp_path):
     at = AppTest.from_file(APP).run()
     assert not at.exception
     # the chip only appears once a profile is loaded
-    assert "Profile loaded" not in _status_text(at)
+    assert _loaded_profile(at) is None
 
 
 def test_stale_profile_id_without_tables_does_not_crash(monkeypatch, tmp_path):
@@ -284,7 +285,7 @@ def test_upload_upgrades_v1_database(monkeypatch, tmp_path):
     at.file_uploader[0].set_value(("resume.pdf", _pdf_bytes(["Hello Work"]), "application/pdf"))
     at.run()
     assert not at.exception
-    assert "Profile loaded (id 1)" in _status_text(at)
+    assert _loaded_profile(at) == 1
     assert _row_counts(db_path) == (1, 1)
 
     conn = get_connection(db_path)

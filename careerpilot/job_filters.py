@@ -377,5 +377,7 @@ def format_pay(job: dict[str, Any]) -> str:
     low = f"${int(salary_min):,}" if salary_min is not None else None
     high = f"${int(salary_max):,}" if salary_max is not None else None
     if low and high:
-        return f"{low}–{high}"
+        # Adzuna often reports one estimated salary as min == max: show it once
+        # instead of "$67,550–$67,550".
+        return low if low == high else f"{low}–{high}"
     return low or high or "Pay not listed"

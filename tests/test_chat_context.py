@@ -243,3 +243,78 @@ def test_history_is_capped_and_long_turns_truncated(monkeypatch, tmp_path):
     assert len(payload[-2]["content"]) <= chat_page_mod.MAX_HISTORY_CONTENT_CHARS + 1
     assert payload[-1]["content"].endswith("New question")
     conn.close()
+
+
+def test_chat_page_answers_inside_the_reply_bubble(monkeypatch, tmp_path):
+    """The answer (shown under a "Thinking…" spinner while it runs) lands in an
+    assistant bubble and is kept in the history."""
+    from streamlit.testing.v1 import AppTest
+
+    import careerpilot.pages.chat as chat_page_mod
+
+    class FakeLlm:
+        def complete(self, messages, *, max_tokens=4096):
+            return "Ask for $90,000 and highlight your SQL work."
+
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "chat.db"))
+    monkeypatch.setattr(chat_page_mod, "from_settings", lambda: FakeLlm())
+
+    def _script():
+        from careerpilot.pages import chat
+
+        chat.render()
+
+    at = AppTest.from_function(_script, default_timeout=30).run()
+    at.chat_input[0].set_value("What salary should I ask for?").run()
+    assert not at.exception, at.exception
+    roles = [message.name for message in at.chat_message]
+    assert roles == ["user", "assistant"]
+    assert "\\$90,000" in at.chat_message[1].markdown[0].value  # shown literally, not as math
+    assert [m["role"] for m in at.session_state["chat_history"]] == ["user", "assistant"]
+
+
+# --- resume text in the chat context ------------------------------------------------
+
+FAKE_RESUME = (
+    "Jordan Sample\nData Analyst, Example Corp (2021-2025)\n"
+    "- Built 12 Tableau dashboards for regional managers\n"
+    "Skills: SQL, Python, Tableau"
+)
+
+
+def test_latest_resume_text_is_in_the_context(tmp_path):
+    """Before: only name/roles/skills were sent, so "what's wrong with my
+    resume?" got "I don't have access to your resume"."""
+    conn, profile_id = _make_db(tmp_path)
+    repo.update_profile(conn, profile_id, raw_resume_text=FAKE_RESUME)
+    bundle = assemble_context(conn, profile_id)
+    text = bundle.render()
+    assert "Resume (the user's latest upload" in text
+    assert "Built 12 Tableau dashboards" in text
+    assert "Saved jobs:" in text  # jobs still fit alongside the resume
+    assert not any("resume" in note for note in bundle.omitted)
+    conn.close()
+
+
+def test_resume_falls_back_to_the_newest_upload(tmp_path):
+    conn, profile_id = _make_db(tmp_path)
+    repo.create_resume(conn, profile_id=profile_id, filename="cv.pdf", file_type="pdf",
+                       raw_text=FAKE_RESUME, parser="pymupdf")
+    assert "Built 12 Tableau dashboards" in assemble_context(conn, profile_id).render()
+    conn.close()
+
+
+def test_long_resume_is_shortened_and_budget_kept(tmp_path):
+    conn, profile_id = _make_db(tmp_path)
+    repo.update_profile(conn, profile_id, raw_resume_text=FAKE_RESUME + "\n" + "Extra bullet. " * 3000)
+    for budget in (200, DEFAULT_TOKEN_BUDGET):
+        bundle = assemble_context(conn, profile_id, token_budget=budget)
+        assert bundle.total_chars <= budget * 4 + 128
+        assert "resume shortened to fit the context" in bundle.omitted
+        assert "Jordan Sample" in bundle.render()  # the top of the resume is kept
+    assert "Saved jobs:" in assemble_context(conn, profile_id).render()  # jobs keep room
+    conn.close()
+
+
+def test_coach_prompt_says_the_resume_is_included():
+    assert "latest resume" in chat_page.SYSTEM_PROMPT

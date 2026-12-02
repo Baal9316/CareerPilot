@@ -351,3 +351,25 @@ def is_profile_build_requested() -> bool:
 def clear_profile_build() -> None:
     """Re-enable the build button."""
     st.session_state.pop(PROFILE_BUILD_KEY, None)
+
+
+# --- Slow AI actions in progress (Drafts, Matches, ...) ---------------------------
+
+
+def _ai_run_key(kind: str) -> str:
+    return f"ai_run_requested_{kind}"
+
+
+def request_ai_run(kind: str) -> None:
+    """on_click callback for a slow AI button: mark *kind* as requested."""
+    st.session_state[_ai_run_key(kind)] = True
+
+
+def is_ai_run_requested(kind: str) -> bool:
+    """True from the click until that AI run finishes (or is interrupted)."""
+    return bool(st.session_state.get(_ai_run_key(kind)))
+
+
+def clear_ai_run(kind: str) -> None:
+    """Re-enable the button for *kind*."""
+    st.session_state.pop(_ai_run_key(kind), None)
