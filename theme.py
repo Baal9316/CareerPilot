@@ -15,7 +15,7 @@ SLATE = "#4A5D7E"
 GOLD = "#E8B04B"
 
 PLANE_SVG = """
-<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<svg viewBox="0 0 64 64" width="{size}" height="{size}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <path d="M6 34 L58 10 L44 54 L32 40 L24 50 L22 38 Z" fill="{fill}"/>
   <path d="M22 38 L58 10 L32 40 Z" fill="{shade}"/>
 </svg>
@@ -23,7 +23,7 @@ PLANE_SVG = """
 
 
 def logo_svg(size=44, fill=NAVY, shade="#0B1930"):
-    svg = PLANE_SVG.format(fill=fill, shade=shade)
+    svg = PLANE_SVG.format(size=size, fill=fill, shade=shade)
     return f'<span style="display:inline-block;width:{size}px;height:{size}px;">{svg}</span>'
 
 
@@ -81,22 +81,23 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 .cp-chip.ok {{ color: #1e6b3a; border-color: rgba(30,107,58,.35); }}
 .cp-chip.warn {{ color: {SLATE}; }}
 
-/* The bar row is the horizontal block holding the brand markdown; it is
-   stretched to viewport width and locked to the top on scroll. (Note:
-   Streamlit 1.66 renders buttons with empty ids, so everything scopes off
-   .cp-brand, which only the top bar contains.) */
+/* The bar row is the horizontal block holding the brand markdown. It is
+   fixed to the top of the VIEWPORT (left/right stretch, no 100vw — that
+   overflows behind the scrollbar and forces a horizontal scroll) and
+   spans the visible screen. (Note: Streamlit 1.66 renders buttons with
+   empty ids, so everything scopes off .cp-brand, which only the top bar
+   contains.) */
 [data-testid="stHorizontalBlock"]:has(.cp-brand) {{
-  position: sticky; top: 0; z-index: 100;
-  max-width: none !important; /* Streamlit clamps rows to 100% of parent */
-  width: 100vw; margin-left: calc(50% - 50vw);
-  background: {NAVY}; padding: .72rem 1.4rem; gap: 1.1rem;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  max-width: none !important; width: auto;
+  background: {NAVY}; padding: .7rem 1.3rem; gap: .9rem;
 }}
-[data-testid="stHorizontalBlock"]:has(.cp-brand) .cp-brand {{ color: #fff; }}
+[data-testid="stHorizontalBlock"]:has(.cp-brand) .cp-brand {{ color: #fff; font-size: 1.3rem; }}
 [data-testid="stHorizontalBlock"]:has(.cp-brand) button {{
   background: transparent !important; border: none !important;
   color: rgba(255,255,255,.92) !important; font-weight: 600;
-  border-radius: 6px; min-height: auto !important; font-size: 1rem;
-  padding: .3rem .15rem; box-shadow: none !important; white-space: nowrap;
+  border-radius: 6px; min-height: auto !important; font-size: .97rem;
+  padding: .3rem .1rem; box-shadow: none !important; white-space: nowrap;
 }}
 [data-testid="stHorizontalBlock"]:has(.cp-brand) button:hover {{ color: #fff !important; text-decoration: underline; text-underline-offset: 4px; }}
 [data-testid="stHorizontalBlock"]:has(.cp-brand) button:focus-visible {{ outline: 2px solid {GOLD}; outline-offset: 3px; }}
@@ -107,10 +108,15 @@ header[data-testid="stHeader"] {{ background: transparent; }}
   white-space: nowrap;
 }}
 [data-testid="stHorizontalBlock"]:has(.cp-brand) .cp-chip.ok {{ color: #bdf3cb; }}
+/* on narrow windows drop the chip so the links still fit one screen */
+@media (max-width: 1100px) {{
+  [data-testid="stHorizontalBlock"]:has(.cp-brand) .cp-chip {{ display: none; }}
+}}
 
 /* hide Streamlit's own chrome so the stripe really is the top */
 header[data-testid="stHeader"] {{ display: none !important; }}
-.block-container {{ padding-top: 1.2rem; }}
+.block-container {{ padding-top: 3.5rem; }}
+html, body {{ overflow-x: hidden; }}
 
 /* content surfaces on inner pages */
 [data-testid="stFileUploader"] section, .stTextInput input, .stTextArea textarea {{
