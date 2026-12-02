@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import sqlite3
 
 import streamlit as st
@@ -94,9 +95,21 @@ def render() -> None:
     st.progress(result.score / 100)
 
     st.subheader("Matching qualifications")
-    st.markdown(md_safe(", ".join(result.matched_skills) if result.matched_skills else "None found yet."))
+    if result.matched_skills:
+        chips = " ".join(
+            f'<span class="cp-chip match">{html.escape(skill)}</span>' for skill in result.matched_skills
+        )
+        st.markdown(chips, unsafe_allow_html=True)
+    else:
+        st.write("None found yet.")
     st.subheader("Missing skills")
-    st.markdown(md_safe(", ".join(result.missing_skills) if result.missing_skills else "None — great fit!"))
+    if result.missing_skills:
+        chips = " ".join(
+            f'<span class="cp-chip miss">{html.escape(skill)}</span>' for skill in result.missing_skills
+        )
+        st.markdown(chips, unsafe_allow_html=True)
+    else:
+        st.write("None — great fit!")
 
     st.subheader("Why this score?")
     st.markdown(md_safe(result.explanation))
