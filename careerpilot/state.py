@@ -351,3 +351,25 @@ def is_profile_build_requested() -> bool:
 def clear_profile_build() -> None:
     """Re-enable the build button."""
     st.session_state.pop(PROFILE_BUILD_KEY, None)
+
+
+# --- Drafts page: generation in progress ----------------------------------------
+
+
+def _draft_request_key(kind: str) -> str:
+    return f"draft_generation_requested_{kind}"
+
+
+def request_draft_generation(kind: str) -> None:
+    """on_click callback for a Drafts "Generate" button (kind: cover_letter / resume_suggestions)."""
+    st.session_state[_draft_request_key(kind)] = True
+
+
+def is_draft_generation_requested(kind: str) -> bool:
+    """True from the click until that generation finishes (or is interrupted)."""
+    return bool(st.session_state.get(_draft_request_key(kind)))
+
+
+def clear_draft_generation(kind: str) -> None:
+    """Re-enable the Generate button for *kind*."""
+    st.session_state.pop(_draft_request_key(kind), None)
