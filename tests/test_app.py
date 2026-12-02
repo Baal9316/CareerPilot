@@ -1,4 +1,4 @@
-"""Boot smoke tests: the multipage app starts and the sidebar reflects profile state."""
+"""Boot smoke tests: the multipage app starts and the top bar reflects profile state."""
 
 from pathlib import Path
 
@@ -19,13 +19,12 @@ def _run_app(**session_state):
     return at
 
 
-def _sidebar_text(at):
-    parts = []
-    for element in at.sidebar:
-        value = getattr(element, "value", "")
-        if value:
-            parts.append(str(value))
-    return " ".join(parts)
+def _status_text(at):
+    """Joined text of the main area — the profile status is the chip in the
+    top bar now, not a sidebar block."""
+    return " ".join(
+        str(getattr(element, "value", "")) for element in at.main
+    )
 
 
 def test_app_boots_to_default_page_without_profile():
@@ -35,7 +34,7 @@ def test_app_boots_to_default_page_without_profile():
     assert any("Your AI copilot" in headline for headline in headlines)
     assert any(str(b.label) == "Search for Jobs" for b in at.button)
     assert any(str(b.label) == "Prep for Takeoff" for b in at.button)
-    assert "No profile loaded" in _sidebar_text(at)
+    assert "No profile loaded" in _status_text(at)
 
 
 def test_landing_search_button_switches_to_jobs_page():
@@ -46,8 +45,19 @@ def test_landing_search_button_switches_to_jobs_page():
     assert "Jobs" in titles  # the switch actually navigated
 
 
-def test_sidebar_marks_a_loaded_profile():
+def test_topbar_navigation_buttons_switch_pages():
+    at = _run_app()
+    # the navy top bar has one pill per page (sidebar nav is hidden)
+    labels = [str(b.label) for b in at.button]
+    for expected in ("Home", "Profile", "Jobs", "Networking", "Chat"):
+        assert expected in labels
+    at.button(key="topnav_jobs").click().run()
+    assert not at.exception, at.exception
+    assert "Jobs" in [element.value for element in at.title]
+
+
+def test_topbar_chip_marks_a_loaded_profile():
     at = _run_app(current_profile_id=7)
-    text = _sidebar_text(at)
+    text = _status_text(at)
     assert "Profile loaded" in text
     assert "7" in text

@@ -55,6 +55,7 @@ def render() -> None:
         </div>
         <style>
           .stButton > button {{ min-height: 5.2rem; font-size: 1.35rem; width: 100%; }}
+          button[id^="topnav_"] {{ min-height: 2.4rem !important; font-size: .95rem !important; }}
           .cp-sub {{ text-align:center; color:{SLATE}; margin-top:.6rem; font-size:1rem; }}
         </style>
         """,

@@ -72,6 +72,16 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 .stButton > button[kind="secondary"]:hover {{ background: #fff; transform: translateY(-2px); }}
 .stButton > button:focus-visible {{ outline: 3px solid {GOLD}; outline-offset: 3px; }}
 
+/* navy top navigation bar (sidebar navigation is hidden by app.py) */
+.cp-brand {{ display: flex; align-items: center; gap: .5rem; font-family: 'Fraunces', serif;
+  font-weight: 600; font-size: 1.2rem; color: {NAVY}; line-height: 1; }}
+.cp-chip {{ display: inline-block; background: rgba(255,255,255,.92); border: 1px solid rgba(20,40,75,.14);
+  border-radius: 999px; padding: .32rem .9rem; font-size: .85rem; color: {NAVY}; font-weight: 600; }}
+.cp-chip.ok {{ color: #1e6b3a; border-color: rgba(30,107,58,.35); }}
+.cp-chip.warn {{ color: {SLATE}; }}
+button[id^="topnav_"] {{ min-height: 2.4rem; font-size: .95rem; border-radius: 10px;
+  padding: 0 1rem; box-shadow: 0 6px 18px rgba(20,40,75,.18); }}
+
 /* content surfaces on inner pages */
 [data-testid="stFileUploader"] section, .stTextInput input, .stTextArea textarea {{
   background: rgba(255,255,255,.85); border-radius: 12px;
@@ -85,6 +95,28 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 @keyframes cp-flyby {{
   0%   {{ transform: translate(0, 60px) rotate(-8deg); }}
   100% {{ transform: translate(calc(100vw + 300px), -90px) rotate(-14deg); }}
+}}
+
+/* top navigation bar (replaces the sidebar) */
+.cp-topbar {{
+  background: linear-gradient(180deg, #1d3a6b 0%, {NAVY} 100%);
+  padding: .55rem .9rem; border-radius: 16px;
+  box-shadow: 0 10px 24px rgba(20,40,75,.28); margin-bottom: 1.1rem;
+}}
+.cp-topbar .stButton > button {{
+  background: rgba(255,255,255,.14); color: #fff; border: none;
+  border-radius: 10px; font-weight: 600; min-height: 2.3rem; box-shadow: none;
+}}
+.cp-topbar .stButton > button:hover {{ background: rgba(255,255,255,.28); transform: none; }}
+.cp-topbar .stButton > button:focus-visible {{ outline: 3px solid {GOLD}; outline-offset: 2px; }}
+.cp-chip {{
+  color: #eaf1fb; font-size: .85rem; font-weight: 600; white-space: nowrap;
+  padding: .45rem .85rem; background: rgba(255,255,255,.12); border-radius: 999px;
+  text-align: center;
+}}
+@media (max-width: 700px) {{
+  .cp-topbar {{ padding: .45rem .6rem; }}
+  .cp-chip {{ font-size: .75rem; }}
 }}
 
 @media (prefers-reduced-motion: reduce) {{
