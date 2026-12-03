@@ -288,6 +288,26 @@ def test_fetch_adzuna_jobs_blank_keyword_falls_back_to_roles():
     assert sorted(r.url.params["what"] for r in requests) == ["Data Analyst", "Product Manager"]
 
 
+def test_fetch_adzuna_jobs_location_only_searches_area_once():
+    """A city without a keyword browses that area (where=, single request)."""
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_adzuna_payload(external_id=f"ADZ-{len(requests)}"))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    jd.fetch_adzuna_jobs(
+        keyword=None,
+        location="Denver",
+        settings=ADZUNA_SETTINGS,
+        http_client=client,
+    )
+    assert len(requests) == 1
+    assert requests[0].url.params["where"] == "Denver"
+    assert "what" not in requests[0].url.params
+
+
 def test_fetch_adzuna_jobs_dedupes_across_queries():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_adzuna_payload(external_id="ADZ-SAME"))

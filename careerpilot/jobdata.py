@@ -243,7 +243,11 @@ def fetch_adzuna_jobs(
     if keyword:
         # A real search: one query for the keyword, paginated in a single
         # request (Adzuna allows up to 50 results per page).
-        queries: list[str | None] = [keyword]
+        queries = [keyword]
+        per_request = min(max_jobs, 50)
+    elif location and location.strip():
+        # Browse an area: one query scoped by ``where`` only.
+        queries = [None]
         per_request = min(max_jobs, 50)
     else:
         queries = [role.strip() for role in (target_roles or []) if role and role.strip()] or [None]
