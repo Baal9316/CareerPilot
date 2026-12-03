@@ -20,6 +20,7 @@ from careerpilot import db, repository as repo, state
 from careerpilot.job_filters import (
     DEGREE_LABELS,
     EXPERIENCE_LABELS,
+    INDUSTRY_LABELS,
     JOB_TYPE_LABELS,
     POSTED_WINDOWS,
     annotate_job,
@@ -257,14 +258,33 @@ def render() -> None:
         )
         col_a, col_b = st.columns(2)
         with col_a:
-            location = st.text_input(
+            custom_city_option = "✏️ Type a different city…"
+            known_cities = sorted(
+                {loc for loc in facets_data["locations"] if loc and loc.lower() != "remote"}
+            )
+            prior_loc = (prior.get("location") or "").strip()
+            city_options = ["Anywhere"] + known_cities + [custom_city_option]
+            if prior_loc and prior_loc in city_options:
+                default_idx = city_options.index(prior_loc)
+            elif prior_loc and prior_loc != "Anywhere":
+                default_idx = city_options.index(custom_city_option)
+            else:
+                default_idx = 0
+            city_choice = st.selectbox(
                 "City, state or zipcode",
-                placeholder="e.g. Denver, CO — searches Adzuna live",
-                value=prior.get("location") or "",
+                options=city_options,
+                index=default_idx,
+                placeholder="Type a city…",
+                help="Pick a city from the current results, or choose “Type a different city…” to search anywhere.",
             )
-            employers = st.multiselect(
-                "Employer", options=facets_data["employers"], default=prior.get("employers") or []
-            )
+            if city_choice == custom_city_option:
+                location = st.text_input(
+                    "Enter city, state or zipcode",
+                    value=prior_loc,
+                    placeholder="e.g. Denver, CO — searches Adzuna live",
+                ).strip() or None
+            else:
+                location = None if city_choice == "Anywhere" else city_choice
             job_types = st.multiselect(
                 "Job type",
                 options=list(JOB_TYPE_LABELS),
@@ -274,14 +294,10 @@ def render() -> None:
         with col_b:
             industries = st.multiselect(
                 "Job function / industry",
-                options=facets_data["industries"],
+                options=list(INDUSTRY_LABELS),
+                format_func=lambda label: label.title(),
                 default=prior.get("industries") or [],
-            )
-            experience_levels = st.multiselect(
-                "Experience level",
-                options=list(EXPERIENCE_LABELS),
-                format_func=EXPERIENCE_LABELS.get,
-                default=prior.get("experience_levels") or [],
+                help="A fixed list of functions — filtered against what each posting mentions.",
             )
         prior_arrangement = prior.get("arrangements")
         arrangement_index = 0 if not prior_arrangement else (1 if "remote" in prior_arrangement else 2)
@@ -340,20 +356,18 @@ def render() -> None:
     if submitted:
         criteria = {
             "query": query.strip() or None,
-            "location": location.strip() or None,
+            "location": location,
             "job_types": job_types,
             "pay_min": pay_min,
             "pay_max": pay_max,
             "arrangements": [arrangements] if arrangements != "Any" else None,
-            "employers": employers,
             "industries": industries,
-            "experience_levels": experience_levels,
             "posted_within_days": posted_within_days,
             "connected_companies": connected if only_connected else None,
             "target_roles_on": only_target_roles if target_roles else False,
         }
         search_pool = jobs
-        if query.strip() or location.strip():
+        if query.strip() or (location or "").strip():
             # A real search: push the keyword and/or city into the Adzuna
             # query so the filters run over postings that actually match
             # the terms, not over a pre-fetched set that happens not to
@@ -362,7 +376,7 @@ def render() -> None:
                 result = fetch_and_store_jobs(
                     conn,
                     keyword=query.strip() or None,
-                    location=location.strip() or None,
+                    location=(location or "").strip() or None,
                 )
                 search_pool = _rows_for(result.jobs, conn)
                 if result.notice:
