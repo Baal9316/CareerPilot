@@ -1,12 +1,28 @@
 # CareerPilot
 AI-powered job search assistant — MBAX 6418 final project (CU Boulder, Leeds School of Business).
-Status: project setup in progress.
+
+## Quick start
+```
+git clone https://github.com/Baal9316/CareerPilot.git
+cd CareerPilot
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+cp .env.example .env        # optional: add API keys (see below)
+.venv/bin/streamlit run app.py
+```
+The app opens at http://localhost:8501. Upload a resume on the Profile page to get started; everything else (job search, matches, drafts, tracker, networking, chat) works from there.
 
 ## Run
 - Install: `python -m venv .venv && .venv/bin/pip install -r requirements.txt`
 - Tests: `.venv/bin/pytest -q`
 - App: `.venv/bin/streamlit run app.py`
 - Your most recent saved profile reopens automatically when you refresh or restart the app; uploading a resume again updates that profile instead of creating a new one.
+
+## API keys (optional)
+The app runs fully on curated sample data without keys. For live features, set
+`ADZUNA_APP_ID` / `ADZUNA_APP_KEY` (real job search) and
+`LLM_BASE_URL` / `LLM_MODEL` / `LLM_API_KEY` (AI profile, matches, drafts, chat)
+in `.env` — see `.env.example` for the field names. Keys are read on every request;
+no restart needed after saving.
 
 ## Pages
 Profile (resume upload + AI profile) · Jobs (search & filters) · Matches · Drafts (cover letters & resume suggestions) · Tracker (applications) · Networking (contacts, meetings, follow-ups) · Chat (career Q&A)
