@@ -220,20 +220,38 @@ def fetch_adzuna_jobs(
     http_client: httpx.Client | None = None,
     max_jobs: int = _ADZUNA_MAX_JOBS,
     results_per_page: int = _ADZUNA_RESULTS_PER_PAGE,
+    keyword: str | None = None,
+    location: str | None = None,
 ) -> list[dict[str, Any]]:
     """Query the Adzuna API and return normalized postings.
 
-    Runs one query per confirmed target role (each role as its own ``what``
-    term), dedupes identical ``external_id`` values across
+    With *keyword* the API is searched directly (one query with ``what``,
+    plus ``where`` when *location* is given) — a real search of Adzuna's
+    index instead of filtering whatever was fetched before. Without it,
+    runs one query per confirmed target role (each role as its own
+    ``what`` term), dedupes identical ``external_id`` values across
     queries and caps the total at *max_jobs*. Raises :class:`JobApiError`
-    when the API keys are missing or any request fails — callers are expected
-    to fall back to :func:`load_sample_jobs`. Pass *http_client* (e.g. one
-    with ``httpx.MockTransport``) to avoid real network calls.
+    when the API keys are missing or any request fails — callers are
+    expected to fall back to :func:`load_sample_jobs`. Pass
+    *http_client* (e.g. one with ``httpx.MockTransport``) to avoid real
+    network calls.
     """
     settings = settings or load_settings()
     if not settings.adzuna_configured:
         raise JobApiError("Adzuna API keys are not configured")
-    queries = [role.strip() for role in (target_roles or []) if role and role.strip()] or [None]
+    keyword = (keyword or "").strip()
+    if keyword:
+        # A real search: one query for the keyword, paginated in a single
+        # request (Adzuna allows up to 50 results per page).
+        queries = [keyword]
+        per_request = min(max_jobs, 50)
+    elif location and location.strip():
+        # Browse an area: one query scoped by ``where`` only.
+        queries = [None]
+        per_request = min(max_jobs, 50)
+    else:
+        queries = [role.strip() for role in (target_roles or []) if role and role.strip()] or [None]
+        per_request = results_per_page
     owns_client = http_client is None
     client = http_client or httpx.Client(timeout=_ADZUNA_TIMEOUT_SECONDS)
     jobs: list[dict[str, Any]] = []
@@ -243,10 +261,12 @@ def fetch_adzuna_jobs(
             params: dict[str, str | int] = {
                 "app_id": settings.adzuna_app_id,
                 "app_key": settings.adzuna_app_key,
-                "results_per_page": results_per_page,
+                "results_per_page": per_request,
             }
             if query is not None:
                 params["what"] = query
+            if location and location.strip():
+                params["where"] = location.strip()
             url = ADZUNA_API_URL.format(country=settings.adzuna_country)
             try:
                 response = client.get(url, params=params)
@@ -303,6 +323,8 @@ def fetch_and_store_jobs(
     conn: Any,
     *,
     target_roles: list[str] | None = None,
+    keyword: str | None = None,
+    location: str | None = None,
     settings: Settings | None = None,
     sample_path: str | Path | None = None,
     http_client: httpx.Client | None = None,
@@ -310,15 +332,18 @@ def fetch_and_store_jobs(
     """Fetch jobs from the best available source, store them, and report.
 
     Uses Adzuna when its keys are configured; on any API failure (or missing
-    keys) it falls back to the curated sample file. The result's ``notice``
-    explains the fallback so a page can show it to the user. Returns the
-    stored, normalized postings.
+    keys) it falls back to the curated sample file. *keyword*/*location*
+    search Adzuna directly (see :func:`fetch_adzuna_jobs`) and are passed
+    through verbatim. The result's ``notice`` explains the fallback so a
+    page can show it to the user. Returns the stored, normalized postings.
     """
     settings = settings or load_settings()
     if settings.adzuna_configured:
         try:
             jobs = fetch_adzuna_jobs(
                 target_roles=target_roles,
+                keyword=keyword,
+                location=location,
                 settings=settings,
                 http_client=http_client,
             )

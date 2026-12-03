@@ -58,9 +58,18 @@ _INDUSTRY_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("sales", ("sales", "business development", "account executive", "bdr")),
     ("operations", ("operations", "logistics", "supply chain", "procurement", "vendor")),
     ("customer success", ("customer success", "support", "account manager", "client success")),
-    ("people & hr", ("human resources", "recruiting", "talent", "people ops", "hr ") ),
+    ("people & hr", ("human resources", "recruiting", "talent", "people ops", "hr ")),
     ("design", ("design", "ux", "ui ", "product designer", "figma")),
+    ("education", ("education", "teaching", "teacher", "training", "curriculum", "university")),
+    ("legal", ("legal", "law", "attorney", "compliance", "regulatory", "contracts")),
+    ("consulting", ("consulting", "strategy", "advisory", "management consultant")),
+    ("retail", ("retail", "store", "merchandiser", "e-commerce", "ecommerce", "inventory")),
 )
+
+#: The full, stable industry list the Jobs page offers in its filter
+#: dropdown (order preserved). A posting's derived labels come from
+#: ``_INDUSTRY_RULES``; the OPTIONS never depend on the current dataset.
+INDUSTRY_LABELS: tuple[str, ...] = tuple(label for label, _keywords in _INDUSTRY_RULES)
 
 _BACHELOR_RE = re.compile(
     r"\bbachelor'?s?\b|\bb\.?s\.?\b|\bb\.?a\.?\b|\bundergraduate\b", re.IGNORECASE

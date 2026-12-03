@@ -219,6 +219,95 @@ def test_fetch_adzuna_jobs_queries_each_target_role_once():
     assert [job["external_id"] for job in jobs] == ["ADZ-1", "ADZ-2"]
 
 
+def test_fetch_adzuna_jobs_with_keyword_searches_once_with_what():
+    """A keyword search is one query with ``what`` (not per-role queries)."""
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json=_adzuna_payload(
+                external_id=f"ADZ-{len(requests)}",
+                title=request.url.params.get("what", "unknown"),
+                location="Denver, CO",
+            ),
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    jobs = jd.fetch_adzuna_jobs(
+        ["Data Analyst"],  # ignored when a keyword is given
+        keyword="backend engineer",
+        settings=ADZUNA_SETTINGS,
+        http_client=client,
+    )
+    assert len(requests) == 1  # one real search, not one query per role
+    assert requests[0].url.params["what"] == "backend engineer"
+    assert requests[0].url.params["results_per_page"] == "30"  # one page, more results
+    assert jobs[0]["title"] == "backend engineer"
+
+
+def test_fetch_adzuna_jobs_with_location_adds_where():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json=_adzuna_payload(
+                external_id="ADZ-1",
+                title=request.url.params.get("what", "x"),
+                location=request.url.params.get("where", "x"),
+            ),
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    jd.fetch_adzuna_jobs(
+        keyword="engineer",
+        location="Denver",
+        settings=ADZUNA_SETTINGS,
+        http_client=client,
+    )
+    assert requests[0].url.params["where"] == "Denver"
+
+
+def test_fetch_adzuna_jobs_blank_keyword_falls_back_to_roles():
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_adzuna_payload(external_id=f"ADZ-{len(requests)}"))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    jd.fetch_adzuna_jobs(
+        ["Data Analyst", "Product Manager"],
+        keyword="   ",
+        settings=ADZUNA_SETTINGS,
+        http_client=client,
+    )
+    assert sorted(r.url.params["what"] for r in requests) == ["Data Analyst", "Product Manager"]
+
+
+def test_fetch_adzuna_jobs_location_only_searches_area_once():
+    """A city without a keyword browses that area (where=, single request)."""
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=_adzuna_payload(external_id=f"ADZ-{len(requests)}"))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    jd.fetch_adzuna_jobs(
+        keyword=None,
+        location="Denver",
+        settings=ADZUNA_SETTINGS,
+        http_client=client,
+    )
+    assert len(requests) == 1
+    assert requests[0].url.params["where"] == "Denver"
+    assert "what" not in requests[0].url.params
+
+
 def test_fetch_adzuna_jobs_dedupes_across_queries():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=_adzuna_payload(external_id="ADZ-SAME"))

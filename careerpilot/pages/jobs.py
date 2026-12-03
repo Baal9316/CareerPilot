@@ -20,6 +20,7 @@ from careerpilot import db, repository as repo, state
 from careerpilot.job_filters import (
     DEGREE_LABELS,
     EXPERIENCE_LABELS,
+    INDUSTRY_LABELS,
     JOB_TYPE_LABELS,
     POSTED_WINDOWS,
     annotate_job,
@@ -71,20 +72,41 @@ def similar_jobs_search_url(job: dict) -> str:
     return f"{SIMILAR_JOBS_BASE}?{urlencode(params)}"
 
 
-def _load_jobs(conn: sqlite3.Connection) -> tuple[list[dict], str, str | None, list[dict]]:
+def _rows_for(fresh_jobs: list[dict], conn: sqlite3.Connection) -> list[dict]:
+    """Map freshly-fetched postings to their stored rows (which carry ids).
+
+    ``fetch_*`` returns normalized postings keyed by ``external_id``; the
+    page renders rows from the ``jobs`` table (``id``, ``title``, ...).
+    Only the just-fetched set is returned so results never accumulate
+    postings from older searches.
+    """
+    rows = {row["external_id"]: row for row in repo.list_jobs(conn)}
+    return [rows[job["external_id"]] for job in fresh_jobs if job["external_id"] in rows]
+
+
+def _load_jobs(
+    conn: sqlite3.Connection, *, keyword: str | None = None, location: str | None = None
+) -> tuple[list[dict], str, str | None, list[dict]]:
     """Refresh postings and return them plus source, notice and target roles.
 
     ``notice`` is the job-data module's fallback notice (or None when the
     primary source succeeded) — surfaced to the user so a live-API failure
-    explains itself instead of silently falling back.
+    explains itself instead of silently falling back. When the user has an
+    active keyword/location search, those terms are pushed into the Adzuna
+    query so the page performs a real search instead of filtering a fixed set.
     """
     profile_id = state.get_current_profile_id()
     profile = repo.get_profile(conn, profile_id) if profile_id is not None else None
     if profile is None:
         profile = repo.get_latest_profile(conn)
     roles = [role for role in (profile or {}).get("target_roles") or [] if role and role.get("title")]
-    result = fetch_and_store_jobs(conn, target_roles=[role["title"] for role in roles] or None)
-    return repo.list_jobs(conn), result.source, result.notice, roles
+    result = fetch_and_store_jobs(
+        conn,
+        target_roles=[role["title"] for role in roles] or None,
+        keyword=keyword,
+        location=location,
+    )
+    return _rows_for(result.jobs, conn), result.source, result.notice, roles
 
 
 def _connected_companies(conn: sqlite3.Connection) -> set[str]:
@@ -188,7 +210,15 @@ def render() -> None:
     db.init_db()
     conn = db.get_connection()
     try:
-        jobs, source, notice, target_roles = _load_jobs(conn)
+        prior, _ = state.get_search_results()
+        prior = prior or {}
+        # An active keyword search keeps driving the Adzuna query, so the
+        # facets, filters and results all describe the searched set.
+        active_query = (prior.get("query") or "").strip() or None
+        active_location = (prior.get("location") or "").strip() or None
+        jobs, source, notice, target_roles = _load_jobs(
+            conn, keyword=active_query, location=active_location
+        )
         profile_id = state.get_current_profile_id()
         if profile_id is None:
             latest = repo.get_latest_profile(conn)
@@ -228,14 +258,33 @@ def render() -> None:
         )
         col_a, col_b = st.columns(2)
         with col_a:
-            locations = st.multiselect(
-                "Location",
-                options=facets_data["locations"],
-                default=prior.get("locations") or [],
+            custom_city_option = "✏️ Type a different city…"
+            known_cities = sorted(
+                {loc for loc in facets_data["locations"] if loc and loc.lower() != "remote"}
             )
-            employers = st.multiselect(
-                "Employer", options=facets_data["employers"], default=prior.get("employers") or []
+            prior_loc = (prior.get("location") or "").strip()
+            city_options = ["Anywhere"] + known_cities + [custom_city_option]
+            if prior_loc and prior_loc in city_options:
+                default_idx = city_options.index(prior_loc)
+            elif prior_loc and prior_loc != "Anywhere":
+                default_idx = city_options.index(custom_city_option)
+            else:
+                default_idx = 0
+            city_choice = st.selectbox(
+                "City, state or zipcode",
+                options=city_options,
+                index=default_idx,
+                placeholder="Type a city…",
+                help="Pick a city from the current results, or choose “Type a different city…” to search anywhere.",
             )
+            if city_choice == custom_city_option:
+                location = st.text_input(
+                    "Enter city, state or zipcode",
+                    value=prior_loc,
+                    placeholder="e.g. Denver, CO — searches Adzuna live",
+                ).strip() or None
+            else:
+                location = None if city_choice == "Anywhere" else city_choice
             job_types = st.multiselect(
                 "Job type",
                 options=list(JOB_TYPE_LABELS),
@@ -245,20 +294,10 @@ def render() -> None:
         with col_b:
             industries = st.multiselect(
                 "Job function / industry",
-                options=facets_data["industries"],
+                options=list(INDUSTRY_LABELS),
+                format_func=lambda label: label.title(),
                 default=prior.get("industries") or [],
-            )
-            degrees = st.multiselect(
-                "Degree level (from posting text)",
-                options=list(DEGREE_LABELS),
-                format_func=DEGREE_LABELS.get,
-                default=prior.get("degrees") or [],
-            )
-            experience_levels = st.multiselect(
-                "Experience level",
-                options=list(EXPERIENCE_LABELS),
-                format_func=EXPERIENCE_LABELS.get,
-                default=prior.get("experience_levels") or [],
+                help="A fixed list of functions — filtered against what each posting mentions.",
             )
         prior_arrangement = prior.get("arrangements")
         arrangement_index = 0 if not prior_arrangement else (1 if "remote" in prior_arrangement else 2)
@@ -317,22 +356,40 @@ def render() -> None:
     if submitted:
         criteria = {
             "query": query.strip() or None,
-            "locations": locations,
+            "location": location,
             "job_types": job_types,
             "pay_min": pay_min,
             "pay_max": pay_max,
             "arrangements": [arrangements] if arrangements != "Any" else None,
-            "employers": employers,
             "industries": industries,
-            "degrees": degrees,
-            "experience_levels": experience_levels,
             "posted_within_days": posted_within_days,
             "connected_companies": connected if only_connected else None,
             "target_roles_on": only_target_roles if target_roles else False,
         }
+        search_pool = jobs
+        if query.strip() or (location or "").strip():
+            # A real search: push the keyword and/or city into the Adzuna
+            # query so the filters run over postings that actually match
+            # the terms, not over a pre-fetched set that happens not to
+            # contain any.
+            try:
+                result = fetch_and_store_jobs(
+                    conn,
+                    keyword=query.strip() or None,
+                    location=(location or "").strip() or None,
+                )
+                search_pool = _rows_for(result.jobs, conn)
+                if result.notice:
+                    st.info(result.notice)
+            except Exception as exc:  # noqa: BLE001 — keep the previous set on failure
+                st.error(f"Search failed ({exc}) — showing the previous results.")
         results = apply_filters(
-            jobs,
-            **{key: value for key, value in criteria.items() if key != "target_roles_on"},
+            search_pool,
+            **{
+                key: value
+                for key, value in criteria.items()
+                if key not in ("target_roles_on", "location")  # location = API where=, not client-side
+            },
             target_roles=target_roles if criteria["target_roles_on"] else None,
         )
         state.set_search_results(criteria, results)
