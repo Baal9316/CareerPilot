@@ -71,20 +71,40 @@ def similar_jobs_search_url(job: dict) -> str:
     return f"{SIMILAR_JOBS_BASE}?{urlencode(params)}"
 
 
-def _load_jobs(conn: sqlite3.Connection) -> tuple[list[dict], str, str | None, list[dict]]:
+def _rows_for(fresh_jobs: list[dict], conn: sqlite3.Connection) -> list[dict]:
+    """Map freshly-fetched postings to their stored rows (which carry ids).
+
+    ``fetch_*`` returns normalized postings keyed by ``external_id``; the
+    page renders rows from the ``jobs`` table (``id``, ``title``, ...).
+    Only the just-fetched set is returned so results never accumulate
+    postings from older searches.
+    """
+    rows = {row["external_id"]: row for row in repo.list_jobs(conn)}
+    return [rows[job["external_id"]] for job in fresh_jobs if job["external_id"] in rows]
+
+
+def _load_jobs(
+    conn: sqlite3.Connection, *, keyword: str | None = None
+) -> tuple[list[dict], str, str | None, list[dict]]:
     """Refresh postings and return them plus source, notice and target roles.
 
     ``notice`` is the job-data module's fallback notice (or None when the
     primary source succeeded) — surfaced to the user so a live-API failure
-    explains itself instead of silently falling back.
+    explains itself instead of silently falling back. When the user has an
+    active keyword search, that keyword is pushed into the Adzuna query so
+    the page performs a real search instead of filtering a fixed set.
     """
     profile_id = state.get_current_profile_id()
     profile = repo.get_profile(conn, profile_id) if profile_id is not None else None
     if profile is None:
         profile = repo.get_latest_profile(conn)
     roles = [role for role in (profile or {}).get("target_roles") or [] if role and role.get("title")]
-    result = fetch_and_store_jobs(conn, target_roles=[role["title"] for role in roles] or None)
-    return repo.list_jobs(conn), result.source, result.notice, roles
+    result = fetch_and_store_jobs(
+        conn,
+        target_roles=[role["title"] for role in roles] or None,
+        keyword=keyword,
+    )
+    return _rows_for(result.jobs, conn), result.source, result.notice, roles
 
 
 def _connected_companies(conn: sqlite3.Connection) -> set[str]:
@@ -188,7 +208,12 @@ def render() -> None:
     db.init_db()
     conn = db.get_connection()
     try:
-        jobs, source, notice, target_roles = _load_jobs(conn)
+        prior, _ = state.get_search_results()
+        prior = prior or {}
+        # An active keyword search keeps driving the Adzuna query, so the
+        # facets, filters and results all describe the searched set.
+        active_query = (prior.get("query") or "").strip() or None
+        jobs, source, notice, target_roles = _load_jobs(conn, keyword=active_query)
         profile_id = state.get_current_profile_id()
         if profile_id is None:
             latest = repo.get_latest_profile(conn)
@@ -247,12 +272,6 @@ def render() -> None:
                 "Job function / industry",
                 options=facets_data["industries"],
                 default=prior.get("industries") or [],
-            )
-            degrees = st.multiselect(
-                "Degree level (from posting text)",
-                options=list(DEGREE_LABELS),
-                format_func=DEGREE_LABELS.get,
-                default=prior.get("degrees") or [],
             )
             experience_levels = st.multiselect(
                 "Experience level",
@@ -324,14 +343,25 @@ def render() -> None:
             "arrangements": [arrangements] if arrangements != "Any" else None,
             "employers": employers,
             "industries": industries,
-            "degrees": degrees,
             "experience_levels": experience_levels,
             "posted_within_days": posted_within_days,
             "connected_companies": connected if only_connected else None,
             "target_roles_on": only_target_roles if target_roles else False,
         }
+        search_pool = jobs
+        if query.strip():
+            # A real search: push the keyword into the Adzuna query so the
+            # filters run over postings that actually match the term, not
+            # over a pre-fetched set that happens not to contain any.
+            try:
+                result = fetch_and_store_jobs(conn, keyword=query.strip())
+                search_pool = _rows_for(result.jobs, conn)
+                if result.notice:
+                    st.info(result.notice)
+            except Exception as exc:  # noqa: BLE001 — keep the previous set on failure
+                st.error(f"Search failed ({exc}) — showing the previous results.")
         results = apply_filters(
-            jobs,
+            search_pool,
             **{key: value for key, value in criteria.items() if key != "target_roles_on"},
             target_roles=target_roles if criteria["target_roles_on"] else None,
         )

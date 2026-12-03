@@ -164,7 +164,7 @@ def test_jobs_page_shows_the_module_notice_on_fallback(monkeypatch, tmp_path):
 
     notice = "Adzuna API unavailable (boom) — showing curated sample jobs instead."
     monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
-    monkeypatch.setattr(jobs_page, "_load_jobs", lambda conn: ([], "sample", notice, []))
+    monkeypatch.setattr(jobs_page, "_load_jobs", lambda conn, **kwargs: ([], "sample", notice, []))
     at = AppTest.from_string(_JOBS_SCRIPT, default_timeout=60).run()
     assert not at.exception
     assert any(notice in str(el.value) for el in at.info)
