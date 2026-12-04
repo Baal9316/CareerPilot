@@ -120,16 +120,21 @@ class LlmClient:
                 raise
             except Exception as exc:  # network, auth, malformed response
                 raise LlmError(f"LLM request failed: {exc}") from exc
+            empty = text is None or not text.strip()
             truncated = getattr(choice, "finish_reason", None) == "length"
             bigger = min(budget * TRUNCATION_RETRY_FACTOR, MAX_RETRY_TOKENS)
-            if truncated and not retried and bigger > budget:
-                budget, retried = bigger, True  # cut off by the token limit: ask once more with more room
+            if (truncated or empty) and not retried and bigger > budget:
+                # Cut off at the token limit — or the reasoning model emitted
+                # nothing at all — ask once more with a larger budget.
+                budget, retried = bigger, True
                 continue
             if truncated:
                 raise LlmError(
                     f"LLM answer was cut off at the {budget}-token limit "
                     "(the model spent its budget before finishing the JSON)."
                 )
+            if empty:
+                raise LlmError("LLM returned an empty response.")
             break
         if text is None:
             raise LlmError("LLM returned an empty response.")
@@ -162,6 +167,16 @@ class LlmClient:
                 max_tokens=max_tokens,
             )
             text = response.choices[0].message.content
+            if text is None or not text.strip():
+                # The reasoning model occasionally burns its token budget and
+                # emits nothing; retry once with a larger budget before giving up.
+                response = client.chat.completions.create(
+                    model=self._settings.llm_model,
+                    messages=list(messages),
+                    response_format={"type": "json_object"},
+                    max_tokens=max(max_tokens, 8192),
+                )
+                text = response.choices[0].message.content
         except LlmError:
             raise
         except Exception as exc:  # network, auth, malformed response
